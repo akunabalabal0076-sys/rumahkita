@@ -399,6 +399,45 @@ export function createSeedState() {
       },
     ],
 
+    mealHistory: [
+      {
+        id: 'mhist_1',
+        date: offsetDaysISO(-1),
+        mealTime: 'Makan Malam',
+        name: 'Ayam bakar madu & lalapan sambal terasi',
+        source: 'Masak Sendiri',
+        requestedBy: 'ayah',
+        ingredients: 'Ayam 1 ekor, madu, kecap manis, timun, kemangi',
+        note: 'Semua lahap, bumbu pas.',
+        favorite: true,
+        createdBy: 'ibu',
+      },
+      {
+        id: 'mhist_2',
+        date: offsetDaysISO(-1),
+        mealTime: 'Makan Siang',
+        name: 'Sayur bayam jagung & perkedel tahu',
+        source: 'Masak Sendiri',
+        requestedBy: 'ibu',
+        ingredients: 'Bayam 2 ikat, jagung manis, tahu putih, telur',
+        note: '',
+        favorite: false,
+        createdBy: 'ibu',
+      },
+      {
+        id: 'mhist_3',
+        date: offsetDaysISO(-3),
+        mealTime: 'Makan Malam',
+        name: 'Martabak telur & sate ayam',
+        source: 'Beli / Pesan Online',
+        requestedBy: 'kakak',
+        ingredients: '',
+        note: 'Makan bareng habis pulang les.',
+        favorite: true,
+        createdBy: 'ayah',
+      },
+    ],
+
     // Modul Kustom Buatan Keluarga (bisa ditambah kapan saja!)
     customModules: [],
   };

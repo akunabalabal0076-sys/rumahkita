@@ -35,6 +35,7 @@ function normalizeState(raw) {
     fuelRecords: Array.isArray(raw.fuelRecords) ? raw.fuelRecords : [],
     mealPlans: Array.isArray(raw.mealPlans) ? raw.mealPlans : seed.mealPlans,
     mealIdeas: Array.isArray(raw.mealIdeas) ? raw.mealIdeas : seed.mealIdeas,
+    mealHistory: Array.isArray(raw.mealHistory) ? raw.mealHistory : [],
     customModules: Array.isArray(raw.customModules) ? raw.customModules : [],
   };
 }
@@ -719,6 +720,43 @@ export function FamilyProvider({ children }) {
     notify('Ide menu dihapus');
   }, [updateState, notify]);
 
+  const addMealHistory = useCallback((rec) => {
+    const entry = {
+      id: uid('mhist'),
+      date: rec.date || todayISO(),
+      mealTime: rec.mealTime || 'Makan Siang',
+      name: rec.name.trim(),
+      source: rec.source || 'Masak Sendiri',
+      requestedBy: rec.requestedBy || activeMember?.id || 'all',
+      ingredients: (rec.ingredients || '').trim(),
+      note: (rec.note || '').trim(),
+      favorite: Boolean(rec.favorite),
+      createdBy: activeMember?.id || 'ibu',
+    };
+    updateState((prev) => ({
+      ...prev,
+      mealHistory: [entry, ...(prev.mealHistory || [])],
+    }));
+    notify(`"${entry.name}" tercatat ke Riwayat Menu`);
+  }, [activeMember, updateState, notify]);
+
+  const toggleMealHistoryFavorite = useCallback((id) => {
+    updateState((prev) => ({
+      ...prev,
+      mealHistory: (prev.mealHistory || []).map((h) =>
+        h.id === id ? { ...h, favorite: !h.favorite } : h
+      ),
+    }));
+  }, [updateState]);
+
+  const deleteMealHistory = useCallback((id) => {
+    updateState((prev) => ({
+      ...prev,
+      mealHistory: (prev.mealHistory || []).filter((h) => h.id !== id),
+    }));
+    notify('Riwayat menu dihapus');
+  }, [updateState, notify]);
+
   const sendIngredientsToShopping = useCallback((ingredientsText, mealName) => {
     const parts = (ingredientsText || '')
       .split(',')
@@ -1136,6 +1174,9 @@ export function FamilyProvider({ children }) {
       deleteMealPlan,
       addMealIdea,
       deleteMealIdea,
+      addMealHistory,
+      toggleMealHistoryFavorite,
+      deleteMealHistory,
       sendIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
@@ -1198,6 +1239,9 @@ export function FamilyProvider({ children }) {
       deleteMealPlan,
       addMealIdea,
       deleteMealIdea,
+      addMealHistory,
+      toggleMealHistoryFavorite,
+      deleteMealHistory,
       sendIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
