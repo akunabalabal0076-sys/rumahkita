@@ -49,7 +49,7 @@ export function ExpensesModule() {
         <div>
           <h1 className="page-title">Ringkasan Pengeluaran Bulanan</h1>
           <p className="page-desc">
-            Otomatis menggabungkan Belanjaan Ibu, Jajan Anak, Service Mobil Ayah, dan Modul Kustom yang bernominal.
+            Otomatis menggabungkan Belanjaan Ibu, Jajan Anak, Bensin & Service Kendaraan Ayah, dan Modul Kustom yang bernominal.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -164,8 +164,8 @@ export function HomeModule({ onOpenQuickAdd }) {
                 <Icon name="car" size={18} />
               </span>
               <div>
-                <div className="quick-label">Service Mobil</div>
-                <div className="quick-sub">Catat KM & bengkel</div>
+                <div className="quick-label">Bensin & Service</div>
+                <div className="quick-sub">BBM, KM & bengkel</div>
               </div>
             </button>
           ) : (

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/Modal';
 import {
+  currentMonthISO,
   daysUntil,
   formatDate,
   formatKm,
@@ -12,6 +13,19 @@ import {
 } from '../core/format';
 import { useFamily } from '../core/store';
 
+const FUEL_TYPES = [
+  'Pertalite',
+  'Pertamax',
+  'Pertamax Green 95',
+  'Pertamax Turbo',
+  'Dexlite',
+  'Pertamina Dex',
+  'Shell Super',
+  'Shell V-Power',
+  'BP Ultimate',
+  'Listrik / SPKLU',
+];
+
 export function VehicleModule() {
   const {
     state,
@@ -19,10 +33,14 @@ export function VehicleModule() {
     updateVehicleKm,
     addServiceRecord,
     deleteServiceRecord,
+    addFuelRecord,
+    deleteFuelRecord,
   } = useFamily();
 
   const [selectedVehId, setSelectedVehId] = useState(state.vehicles[0]?.id || '');
+  const [activeTab, setActiveTab] = useState('fuel');
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [fuelModalOpen, setFuelModalOpen] = useState(false);
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
   const [kmDraft, setKmDraft] = useState('');
 
@@ -35,6 +53,15 @@ export function VehicleModule() {
   const [nextKm, setNextKm] = useState('');
   const [nextDate, setNextDate] = useState(offsetDaysISO(180));
   const [notes, setNotes] = useState('');
+
+  // Fuel form state
+  const [fuelDate, setFuelDate] = useState(todayISO());
+  const [fuelType, setFuelType] = useState('Pertamax');
+  const [fuelLiters, setFuelLiters] = useState('');
+  const [fuelCost, setFuelCost] = useState('');
+  const [fuelOdo, setFuelOdo] = useState('');
+  const [fuelStation, setFuelStation] = useState('SPBU Pertamina');
+  const [fuelNotes, setFuelNotes] = useState('');
 
   // New vehicle form
   const [vehName, setVehName] = useState('');
@@ -54,7 +81,19 @@ export function VehicleModule() {
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [state.serviceRecords, selectedVehicle]);
 
-  const totalCost = records.reduce((sum, r) => sum + (Number(r.cost) || 0), 0);
+  const fuelLogs = useMemo(() => {
+    if (!selectedVehicle) return [];
+    return (state.fuelRecords || [])
+      .filter((r) => r.vehicleId === selectedVehicle.id)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [state.fuelRecords, selectedVehicle]);
+
+  const monthIso = currentMonthISO();
+  const monthFuelLogs = fuelLogs.filter((f) => (f.date || '').startsWith(monthIso));
+  const monthFuelCost = monthFuelLogs.reduce((sum, f) => sum + (Number(f.cost) || 0), 0);
+  const monthFuelLiters = monthFuelLogs.reduce((sum, f) => sum + (Number(f.liters) || 0), 0);
+  const totalFuelCost = fuelLogs.reduce((sum, f) => sum + (Number(f.cost) || 0), 0);
+  const totalServiceCost = records.reduce((sum, r) => sum + (Number(r.cost) || 0), 0);
 
   function openServiceModal() {
     if (selectedVehicle) {
@@ -62,6 +101,17 @@ export function VehicleModule() {
       setNextKm(String((Number(selectedVehicle.currentKm) || 0) + 5000));
     }
     setServiceModalOpen(true);
+  }
+
+  function openFuelModal() {
+    if (selectedVehicle) {
+      setFuelOdo(String(selectedVehicle.currentKm || ''));
+    }
+    setFuelDate(todayISO());
+    setFuelCost('');
+    setFuelLiters('');
+    setFuelNotes('');
+    setFuelModalOpen(true);
   }
 
   function handleSaveService(e) {
@@ -83,6 +133,24 @@ export function VehicleModule() {
     setCost('');
     setNotes('');
     setServiceModalOpen(false);
+    setActiveTab('service');
+  }
+
+  function handleSaveFuel(e) {
+    e.preventDefault();
+    if (!selectedVehicle || !fuelCost) return;
+    addFuelRecord({
+      vehicleId: selectedVehicle.id,
+      date: fuelDate,
+      fuelType,
+      liters: Number(fuelLiters) || 0,
+      cost: Number(fuelCost) || 0,
+      odometer: Number(fuelOdo) || 0,
+      station: fuelStation,
+      notes: fuelNotes,
+    });
+    setFuelModalOpen(false);
+    setActiveTab('fuel');
   }
 
   function handleSaveVehicle(e) {
@@ -124,10 +192,10 @@ export function VehicleModule() {
   return (
     <>
       <div className="page-head">
-        <div style={{ maxWidth: 560 }}>
-          <h1 className="page-title">Service Mobil & Kendaraan</h1>
+        <div style={{ maxWidth: 540 }}>
+          <h1 className="page-title">Kendaraan, Bensin & Service</h1>
           <p className="page-desc">
-            Catat odometer, riwayat bengkel, dan pengingat otomatis service maupun pajak STNK.
+            Catat pengeluaran bensin, odometer, riwayat service bengkel, dan pengingat otomatis pajak STNK.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
@@ -137,7 +205,17 @@ export function VehicleModule() {
             className="btn btn-secondary"
             onClick={() => setVehicleModalOpen(true)}
           >
-            + Tambah Kendaraan
+            + Kendaraan
+          </button>
+          <button
+            id="btn-add-fuel"
+            type="button"
+            className="btn btn-secondary"
+            onClick={openFuelModal}
+            disabled={!selectedVehicle}
+          >
+            <Icon name="fuel" size={15} />
+            Catat Bensin
           </button>
           <button
             id="btn-add-service"
@@ -205,6 +283,15 @@ export function VehicleModule() {
             </div>
 
             <div className="stat-card">
+              <span className="stat-label">Bensin Bulan Ini</span>
+              <span className="stat-value num">{formatRupiah(monthFuelCost)}</span>
+              <span className="stat-hint num">
+                {monthFuelLogs.length}x isi
+                {monthFuelLiters > 0 ? ` • ${Number(monthFuelLiters.toFixed(1))} L` : ''}
+              </span>
+            </div>
+
+            <div className="stat-card">
               <span className="stat-label">Target Service Berikutnya</span>
               <span className="stat-value num">
                 {selectedVehicle.nextServiceKm ? formatKm(selectedVehicle.nextServiceKm) : '-'}
@@ -231,12 +318,6 @@ export function VehicleModule() {
                     })()
                   : 'Belum diisi'}
               </span>
-            </div>
-
-            <div className="stat-card">
-              <span className="stat-label">Total Biaya Service</span>
-              <span className="stat-value num">{formatRupiah(totalCost)}</span>
-              <span className="stat-hint">{records.length} kali service tercatat</span>
             </div>
           </div>
 
@@ -269,68 +350,279 @@ export function VehicleModule() {
             </div>
           </form>
 
-          {/* Service History */}
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">Riwayat Service — {selectedVehicle.name}</h2>
-                <p className="card-subtitle">Semua catatan ganti oli, suku cadang, bengkel, dan biaya</p>
-              </div>
+          {/* Tabs: Riwayat Bensin vs Riwayat Service */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div className="tabs" role="tablist">
+              <button
+                id="tab-vehicle-fuel"
+                type="button"
+                className={`tab-btn ${activeTab === 'fuel' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('fuel')}
+              >
+                Pengeluaran Bensin ({fuelLogs.length})
+              </button>
+              <button
+                id="tab-vehicle-service"
+                type="button"
+                className={`tab-btn ${activeTab === 'service' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('service')}
+              >
+                Riwayat Service ({records.length})
+              </button>
             </div>
+            <span className="num" style={{ fontSize: 13, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+              {activeTab === 'fuel'
+                ? `Total bensin tercatat: ${formatRupiah(totalFuelCost)}`
+                : `Total service tercatat: ${formatRupiah(totalServiceCost)}`}
+            </span>
+          </div>
 
-            {records.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state-title">Belum ada riwayat service</div>
-                <p className="empty-state-desc">
-                  Catat service pertama agar keluarga tahu kapan terakhir ganti oli dan cek rem.
-                </p>
-                <button type="button" className="btn btn-primary btn-sm" onClick={openServiceModal}>
-                  Catat Service Pertama
+          {activeTab === 'fuel' && (
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Pengeluaran Bensin — {selectedVehicle.name}</h2>
+                  <p className="card-subtitle">
+                    Setiap pengisian BBM otomatis masuk ke Ringkasan Pengeluaran Bulanan
+                  </p>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={openFuelModal}>
+                  <Icon name="fuel" size={14} />
+                  + Isi Bensin
                 </button>
               </div>
-            ) : (
-              <div className="item-list">
-                {records.map((rec) => (
-                  <article key={rec.id} className="list-row">
-                    <div className="row-main">
-                      <div className="row-title">{rec.items}</div>
-                      <div className="row-meta">
-                        <span className="badge badge-teal num">{formatDate(rec.date)}</span>
-                        {rec.odometer > 0 && <span className="num">{formatKm(rec.odometer)}</span>}
-                        {rec.workshop && <span>• {rec.workshop}</span>}
-                      </div>
-                      {rec.notes && (
-                        <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 6 }}>
-                          Catatan: {rec.notes}
-                        </p>
-                      )}
-                      {(rec.nextKm > 0 || rec.nextDate) && (
-                        <div className="row-meta" style={{ marginTop: 6 }}>
-                          <span className="badge badge-amber num">
-                            Service berikutnya: {rec.nextKm ? formatKm(rec.nextKm) : ''}{' '}
-                            {rec.nextDate ? `(${formatDate(rec.nextDate)})` : ''}
-                          </span>
+
+              {fuelLogs.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-state-title">Belum ada catatan bensin</div>
+                  <p className="empty-state-desc">
+                    Catat setiap isi BBM agar biaya bahan bakar bulanan kendaraan keluarga terpantau jelas.
+                  </p>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={openFuelModal}>
+                    Catat Isi Bensin Pertama
+                  </button>
+                </div>
+              ) : (
+                <div className="item-list">
+                  {fuelLogs.map((log) => {
+                    const pricePerLiter =
+                      Number(log.liters) > 0 && Number(log.cost) > 0
+                        ? Math.round(Number(log.cost) / Number(log.liters))
+                        : 0;
+                    return (
+                      <article key={log.id} className="list-row">
+                        <div className="row-main">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="badge badge-teal">{log.fuelType}</span>
+                            <span className="row-title">
+                              {log.station || 'Isi BBM'}
+                              {Number(log.liters) > 0 ? ` • ${log.liters} liter` : ''}
+                            </span>
+                          </div>
+                          <div className="row-meta">
+                            <span className="num">{formatDate(log.date)}</span>
+                            {log.odometer > 0 && <span className="num">• {formatKm(log.odometer)}</span>}
+                            {pricePerLiter > 0 && (
+                              <span className="num">• ~{formatRupiah(pricePerLiter)}/L</span>
+                            )}
+                          </div>
+                          {log.notes && (
+                            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 4 }}>
+                              {log.notes}
+                            </p>
+                          )}
                         </div>
-                      )}
-                    </div>
-                    <div className="row-end">
-                      <span className="row-amount num">{formatRupiah(rec.cost)}</span>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => deleteServiceRecord(rec.id)}
-                        title="Hapus catatan service"
-                      >
-                        <Icon name="trash" size={15} />
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                        <div className="row-end" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <span className="row-amount num">{formatRupiah(log.cost)}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => deleteFuelRecord(log.id)}
+                            title="Hapus catatan bensin"
+                          >
+                            <Icon name="trash" size={15} />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === 'service' && (
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Riwayat Service — {selectedVehicle.name}</h2>
+                  <p className="card-subtitle">Semua catatan ganti oli, suku cadang, bengkel, dan biaya</p>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={openServiceModal}>
+                  <Icon name="wrench" size={14} />
+                  + Catat Service
+                </button>
               </div>
-            )}
-          </section>
+
+              {records.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-state-title">Belum ada riwayat service</div>
+                  <p className="empty-state-desc">
+                    Catat service pertama agar keluarga tahu kapan terakhir ganti oli dan cek rem.
+                  </p>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={openServiceModal}>
+                    Catat Service Pertama
+                  </button>
+                </div>
+              ) : (
+                <div className="item-list">
+                  {records.map((rec) => (
+                    <article key={rec.id} className="list-row">
+                      <div className="row-main">
+                        <div className="row-title">{rec.items}</div>
+                        <div className="row-meta">
+                          <span className="badge badge-teal num">{formatDate(rec.date)}</span>
+                          {rec.odometer > 0 && <span className="num">{formatKm(rec.odometer)}</span>}
+                          {rec.workshop && <span>• {rec.workshop}</span>}
+                        </div>
+                        {rec.notes && (
+                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                            Catatan: {rec.notes}
+                          </p>
+                        )}
+                        {(rec.nextKm > 0 || rec.nextDate) && (
+                          <div className="row-meta" style={{ marginTop: 6 }}>
+                            <span className="badge badge-amber num">
+                              Service berikutnya: {rec.nextKm ? formatKm(rec.nextKm) : ''}{' '}
+                              {rec.nextDate ? `(${formatDate(rec.nextDate)})` : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="row-end">
+                        <span className="row-amount num">{formatRupiah(rec.cost)}</span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => deleteServiceRecord(rec.id)}
+                          title="Hapus catatan service"
+                        >
+                          <Icon name="trash" size={15} />
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
+
+      {/* Modal Catat Bensin */}
+      <Modal
+        open={fuelModalOpen}
+        title={`Catat Pengeluaran Bensin — ${selectedVehicle?.name || ''}`}
+        onClose={() => setFuelModalOpen(false)}
+      >
+        <form className="form-stack" onSubmit={handleSaveFuel}>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="fuel-date">Tanggal isi</label>
+              <input
+                id="fuel-date"
+                type="date"
+                className="input"
+                value={fuelDate}
+                onChange={(e) => setFuelDate(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="fuel-type">Jenis BBM</label>
+              <select
+                id="fuel-type"
+                className="select"
+                value={fuelType}
+                onChange={(e) => setFuelType(e.target.value)}
+              >
+                {FUEL_TYPES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="fuel-cost">Total biaya (Rp)</label>
+              <input
+                id="fuel-cost"
+                type="number"
+                min="0"
+                className="input num"
+                placeholder="300000"
+                value={fuelCost}
+                onChange={(e) => setFuelCost(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="fuel-liters">Jumlah liter (opsional)</label>
+              <input
+                id="fuel-liters"
+                type="number"
+                min="0"
+                step="0.1"
+                className="input num"
+                placeholder="25"
+                value={fuelLiters}
+                onChange={(e) => setFuelLiters(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="fuel-odo">Odometer saat isi (km, opsional)</label>
+              <input
+                id="fuel-odo"
+                type="number"
+                min="0"
+                className="input num"
+                placeholder="45000"
+                value={fuelOdo}
+                onChange={(e) => setFuelOdo(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="fuel-station">SPBU / Lokasi</label>
+              <input
+                id="fuel-station"
+                className="input"
+                placeholder="SPBU Pertamina / Shell..."
+                value={fuelStation}
+                onChange={(e) => setFuelStation(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="fuel-notes">Catatan (opsional)</label>
+            <input
+              id="fuel-notes"
+              className="input"
+              placeholder="Misal: Full tank sebelum ke luar kota"
+              value={fuelNotes}
+              onChange={(e) => setFuelNotes(e.target.value)}
+            />
+          </div>
+
+          <button type="submit" className="btn btn-primary">
+            Simpan Pengeluaran Bensin
+          </button>
+        </form>
+      </Modal>
 
       {/* Modal Catat Service */}
       <Modal

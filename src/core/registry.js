@@ -80,9 +80,9 @@ export const BUILTIN_MODULES = [
   },
   {
     id: 'vehicle',
-    name: 'Service Mobil',
-    shortName: 'Service',
-    description: 'Riwayat service, odometer KM, dan pengingat otomatis service/pajak berikutnya.',
+    name: 'Kendaraan & Bensin',
+    shortName: 'Kendaraan',
+    description: 'Riwayat service, pengeluaran bensin, odometer KM, dan pengingat otomatis service/pajak.',
     icon: 'car',
     accent: 'teal',
     ownerHint: 'Ayah',

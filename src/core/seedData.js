@@ -160,6 +160,33 @@ export function createSeedState() {
       },
     ],
 
+    fuelRecords: [
+      {
+        id: 'fuel_1',
+        vehicleId: 'veh_1',
+        date: offsetDaysISO(-2),
+        fuelType: 'Pertamax',
+        liters: 30,
+        cost: 375000,
+        odometer: 44750,
+        station: 'SPBU Pertamina',
+        notes: 'Isi penuh sebelum ke kantor',
+        createdBy: 'ayah',
+      },
+      {
+        id: 'fuel_2',
+        vehicleId: 'veh_2',
+        date: offsetDaysISO(-5),
+        fuelType: 'Pertalite',
+        liters: 4.5,
+        cost: 45000,
+        odometer: 11200,
+        station: 'SPBU Pertamina',
+        notes: 'Full tank',
+        createdBy: 'ayah',
+      },
+    ],
+
     // Belanjaan & Checklist Bersama (Ibu)
     shoppingChecklist: [
       {

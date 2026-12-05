@@ -12,6 +12,7 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
     addChecklistItem,
     addSnackLog,
     addServiceRecord,
+    addFuelRecord,
   } = useFamily();
 
   const safeInitialTab = isChild && initialTab === 'service' ? 'reminder' : initialTab;
@@ -37,8 +38,11 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
   const [snackItem, setSnackItem] = useState('');
   const [snackAmount, setSnackAmount] = useState('');
 
-  // Service form
+  // Vehicle (Fuel / Service) form
+  const [vehMode, setVehMode] = useState('fuel');
   const [vehId, setVehId] = useState(state.vehicles[0]?.id || '');
+  const [fuelType, setFuelType] = useState('Pertamax');
+  const [fuelLiters, setFuelLiters] = useState('');
   const [srvItems, setSrvItems] = useState('');
   const [srvKm, setSrvKm] = useState('');
   const [srvCost, setSrvCost] = useState('');
@@ -49,6 +53,7 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
     setShopEst('');
     setSnackItem('');
     setSnackAmount('');
+    setFuelLiters('');
     setSrvItems('');
     setSrvKm('');
     setSrvCost('');
@@ -96,14 +101,27 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
   function handleServiceSubmit(e) {
     e.preventDefault();
     const targetVeh = vehId || state.vehicles[0]?.id;
-    if (!targetVeh || !srvItems.trim()) return;
-    addServiceRecord({
-      vehicleId: targetVeh,
-      items: srvItems,
-      odometer: Number(srvKm) || 0,
-      cost: Number(srvCost) || 0,
-      date: todayISO(),
-    });
+    if (!targetVeh) return;
+    if (vehMode === 'fuel') {
+      if (!srvCost) return;
+      addFuelRecord({
+        vehicleId: targetVeh,
+        fuelType,
+        liters: Number(fuelLiters) || 0,
+        odometer: Number(srvKm) || 0,
+        cost: Number(srvCost) || 0,
+        date: todayISO(),
+      });
+    } else {
+      if (!srvItems.trim()) return;
+      addServiceRecord({
+        vehicleId: targetVeh,
+        items: srvItems,
+        odometer: Number(srvKm) || 0,
+        cost: Number(srvCost) || 0,
+        date: todayISO(),
+      });
+    }
     resetAndClose();
   }
 
@@ -138,7 +156,7 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
               className={`tab-btn ${tab === 'service' ? 'is-active' : ''}`}
               onClick={() => setTab('service')}
             >
-              Service
+              Kendaraan
             </button>
           )}
         </div>
@@ -307,6 +325,23 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
 
         {tab === 'service' && (
           <form className="form-stack" onSubmit={handleServiceSubmit}>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip ${vehMode === 'fuel' ? 'is-active' : ''}`}
+                onClick={() => setVehMode('fuel')}
+              >
+                Isi Bensin
+              </button>
+              <button
+                type="button"
+                className={`chip ${vehMode === 'service' ? 'is-active' : ''}`}
+                onClick={() => setVehMode('service')}
+              >
+                Service Bengkel
+              </button>
+            </div>
+
             <div className="field">
               <label htmlFor="qa-srv-veh">Kendaraan</label>
               <select
@@ -322,17 +357,53 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
                 ))}
               </select>
             </div>
-            <div className="field">
-              <label htmlFor="qa-srv-items">Apa yang diservice?</label>
-              <input
-                id="qa-srv-items"
-                className="input"
-                placeholder="Ganti oli, tune up, cek rem..."
-                value={srvItems}
-                onChange={(e) => setSrvItems(e.target.value)}
-                required
-              />
-            </div>
+
+            {vehMode === 'fuel' ? (
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="qa-fuel-type">Jenis BBM</label>
+                  <select
+                    id="qa-fuel-type"
+                    className="select"
+                    value={fuelType}
+                    onChange={(e) => setFuelType(e.target.value)}
+                  >
+                    <option>Pertalite</option>
+                    <option>Pertamax</option>
+                    <option>Pertamax Turbo</option>
+                    <option>Dexlite</option>
+                    <option>Shell Super</option>
+                    <option>Listrik / SPKLU</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="qa-fuel-liters">Liter (opsional)</label>
+                  <input
+                    id="qa-fuel-liters"
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    className="input num"
+                    placeholder="25"
+                    value={fuelLiters}
+                    onChange={(e) => setFuelLiters(e.target.value)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="qa-srv-items">Apa yang diservice?</label>
+                <input
+                  id="qa-srv-items"
+                  className="input"
+                  placeholder="Ganti oli, tune up, cek rem..."
+                  value={srvItems}
+                  onChange={(e) => setSrvItems(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="qa-srv-km">Odometer (km)</label>
@@ -340,7 +411,7 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
                   id="qa-srv-km"
                   type="number"
                   min="0"
-                  className="input"
+                  className="input num"
                   placeholder="45000"
                   value={srvKm}
                   onChange={(e) => setSrvKm(e.target.value)}
@@ -352,15 +423,16 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
                   id="qa-srv-cost"
                   type="number"
                   min="0"
-                  className="input"
-                  placeholder="650000"
+                  className="input num"
+                  placeholder={vehMode === 'fuel' ? '300000' : '650000'}
                   value={srvCost}
                   onChange={(e) => setSrvCost(e.target.value)}
+                  required={vehMode === 'fuel'}
                 />
               </div>
             </div>
             <button type="submit" className="btn btn-primary">
-              Simpan Service
+              {vehMode === 'fuel' ? 'Simpan Pengeluaran Bensin' : 'Simpan Service'}
             </button>
           </form>
         )}

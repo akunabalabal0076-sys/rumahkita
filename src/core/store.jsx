@@ -32,6 +32,7 @@ function normalizeState(raw) {
     ...raw,
     members,
     enabledModules: { ...seed.enabledModules, ...(raw.enabledModules || {}) },
+    fuelRecords: Array.isArray(raw.fuelRecords) ? raw.fuelRecords : [],
     mealPlans: Array.isArray(raw.mealPlans) ? raw.mealPlans : seed.mealPlans,
     mealIdeas: Array.isArray(raw.mealIdeas) ? raw.mealIdeas : seed.mealIdeas,
     customModules: Array.isArray(raw.customModules) ? raw.customModules : [],
@@ -497,6 +498,43 @@ export function FamilyProvider({ children }) {
       serviceRecords: prev.serviceRecords.filter((r) => r.id !== id),
     }));
     notify('Riwayat service dihapus');
+  }, [updateState, notify]);
+
+  const addFuelRecord = useCallback((rec) => {
+    const odo = Number(rec.odometer) || 0;
+    const entry = {
+      id: uid('fuel'),
+      vehicleId: rec.vehicleId,
+      date: rec.date || todayISO(),
+      fuelType: (rec.fuelType || 'Pertamax').trim(),
+      liters: Number(rec.liters) || 0,
+      cost: Number(rec.cost) || 0,
+      odometer: odo,
+      station: (rec.station || '').trim(),
+      notes: (rec.notes || '').trim(),
+      createdBy: activeMember?.id || 'ayah',
+    };
+    updateState((prev) => ({
+      ...prev,
+      fuelRecords: [entry, ...(prev.fuelRecords || [])],
+      vehicles:
+        odo > 0
+          ? prev.vehicles.map((v) =>
+              v.id === entry.vehicleId
+                ? { ...v, currentKm: Math.max(Number(v.currentKm) || 0, odo) }
+                : v
+            )
+          : prev.vehicles,
+    }));
+    notify('Pengeluaran bensin tersimpan');
+  }, [activeMember, updateState, notify]);
+
+  const deleteFuelRecord = useCallback((id) => {
+    updateState((prev) => ({
+      ...prev,
+      fuelRecords: (prev.fuelRecords || []).filter((r) => r.id !== id),
+    }));
+    notify('Catatan bensin dihapus');
   }, [updateState, notify]);
 
   // --- Shopping & Shared Checklist ---
@@ -993,6 +1031,23 @@ export function FamilyProvider({ children }) {
           });
         });
 
+      (state.fuelRecords || [])
+        .filter((f) => (f.date || '').startsWith(monthIso))
+        .forEach((f) => {
+          const veh = state.vehicles.find((v) => v.id === f.vehicleId);
+          const literPart = Number(f.liters) > 0 ? ` • ${f.liters} L` : '';
+          items.push({
+            id: f.id,
+            date: f.date,
+            title: `Bensin ${veh?.name || 'Kendaraan'}`,
+            subtitle: `${f.fuelType}${literPart}${f.station ? ` • ${f.station}` : ''}`,
+            amount: Number(f.cost) || 0,
+            group: 'Bensin Kendaraan',
+            color: '#0F766E',
+            memberId: f.createdBy || 'ayah',
+          });
+        });
+
       (state.customModules || [])
         .filter((m) => m.hasAmount)
         .forEach((m) => {
@@ -1065,6 +1120,8 @@ export function FamilyProvider({ children }) {
       updateVehicleKm,
       addServiceRecord,
       deleteServiceRecord,
+      addFuelRecord,
+      deleteFuelRecord,
       addChecklistItem,
       toggleChecklistItem,
       deleteChecklistItem,
@@ -1125,6 +1182,8 @@ export function FamilyProvider({ children }) {
       updateVehicleKm,
       addServiceRecord,
       deleteServiceRecord,
+      addFuelRecord,
+      deleteFuelRecord,
       addChecklistItem,
       toggleChecklistItem,
       deleteChecklistItem,
