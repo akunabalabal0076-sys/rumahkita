@@ -10,6 +10,8 @@ export const SUPABASE_SQL_SNIPPET = `create table if not exists public.family_ro
   updated_by text default ''
 );
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.family_rooms to anon, authenticated;
 alter table public.family_rooms enable row level security;
 create policy "Allow read family room" on public.family_rooms for select using (true);
 create policy "Allow insert family room" on public.family_rooms for insert with check (true);

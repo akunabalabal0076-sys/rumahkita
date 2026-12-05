@@ -15,6 +15,9 @@ create table if not exists public.family_rooms (
   updated_by text default ''
 );
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.family_rooms to anon, authenticated;
+
 alter table public.family_rooms enable row level security;
 
 drop policy if exists "Allow read family room" on public.family_rooms;
