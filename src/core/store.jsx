@@ -386,42 +386,37 @@ export function FamilyProvider({ children }) {
       .filter(Boolean);
     if (parts.length === 0) return;
 
-    let addedCount = 0;
-    updateState((prev) => {
-      const existingNames = new Set(
-        (prev.shoppingChecklist || [])
-          .filter((c) => !c.checked)
-          .map((c) => c.name.toLowerCase())
-      );
-      const newItems = [];
-      parts.forEach((p) => {
-        if (!existingNames.has(p.toLowerCase())) {
-          existingNames.add(p.toLowerCase());
-          newItems.push({
-            id: uid('chk'),
-            name: p,
-            qty: 'secukupnya',
-            category: 'Dapur',
-            estPrice: 0,
-            addedBy: state.activeMemberId,
-            checked: false,
-          });
-        }
-      });
-      addedCount = newItems.length;
-      if (newItems.length === 0) return prev;
-      return {
-        ...prev,
-        shoppingChecklist: [...newItems, ...(prev.shoppingChecklist || [])],
-      };
+    const existingNames = new Set(
+      (state.shoppingChecklist || [])
+        .filter((c) => !c.checked)
+        .map((c) => c.name.toLowerCase())
+    );
+    const newItems = [];
+    parts.forEach((p) => {
+      if (!existingNames.has(p.toLowerCase())) {
+        existingNames.add(p.toLowerCase());
+        newItems.push({
+          id: uid('chk'),
+          name: p,
+          qty: 'secukupnya',
+          category: 'Dapur',
+          estPrice: 0,
+          addedBy: state.activeMemberId,
+          checked: false,
+        });
+      }
     });
 
-    if (addedCount > 0) {
-      notify(`${addedCount} bahan "${mealName}" masuk Checklist Belanja`);
+    if (newItems.length > 0) {
+      updateState((prev) => ({
+        ...prev,
+        shoppingChecklist: [...newItems, ...(prev.shoppingChecklist || [])],
+      }));
+      notify(`${newItems.length} bahan "${mealName}" masuk Checklist Belanja`);
     } else {
       notify('Semua bahan sudah ada di Checklist Belanja');
     }
-  }, [state.activeMemberId, updateState, notify]);
+  }, [state.shoppingChecklist, state.activeMemberId, updateState, notify]);
 
   // --- Modularity: Toggle Built-in & Create Custom Modules ---
   const toggleModuleEnabled = useCallback((moduleId) => {
