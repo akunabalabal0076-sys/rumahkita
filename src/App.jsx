@@ -71,7 +71,7 @@ function RumahKitaShell() {
       <aside className="sidebar" aria-label="Navigasi utama">
         <div className="brand-lockup">
           <div className="brand-mark">
-            <img src="/icons/icon.svg" alt="RumahKita" width={38} height={38} />
+            <img src="./icons/icon.svg" alt="RumahKita" width={38} height={38} />
           </div>
           <div>
             <div className="brand-name">RumahKita</div>
@@ -148,7 +148,7 @@ function RumahKitaShell() {
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-brand-mobile">
-            <img src="/icons/icon.svg" alt="RumahKita" width={30} height={30} style={{ borderRadius: 9 }} />
+            <img src="./icons/icon.svg" alt="RumahKita" width={30} height={30} style={{ borderRadius: 9 }} />
             <span className="brand-name" style={{ fontSize: 15.5 }}>RumahKita</span>
           </div>
 
