@@ -1,0 +1,19 @@
+{
+  "name": "RumahKita — Hub Keluarga",
+  "short_name": "RumahKita",
+  "description": "Aplikasi modular untuk seluruh anggota keluarga: service mobil, belanjaan, jajan anak, pengingat, jadwal rumah, dan ringkasan pengeluaran.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F3EE",
+  "theme_color": "#245947",
+  "lang": "id",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

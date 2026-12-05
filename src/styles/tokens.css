@@ -1,0 +1,71 @@
+:root {
+  /* Warm paper-and-sage family palette */
+  --bg-canvas: #f5f2eb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eee9df;
+  --bg-hover: #f0ece3;
+
+  --ink-primary: #1d2420;
+  --ink-secondary: #535d57;
+  --ink-muted: #7c8680;
+  --ink-inverse: #ffffff;
+
+  --border-soft: rgba(29, 36, 32, 0.08);
+  --border-mid: rgba(29, 36, 32, 0.14);
+  --border-strong: rgba(29, 36, 32, 0.24);
+
+  /* Brand & semantic accents */
+  --brand: #245947;
+  --brand-hover: #1b4637;
+  --brand-tint: #e7f2ed;
+  --brand-ink: #1a4738;
+
+  --accent-terracotta: #c85a32;
+  --accent-terracotta-tint: #fceee8;
+
+  --accent-amber: #b87318;
+  --accent-amber-tint: #fdf4e3;
+
+  --accent-teal: #1d6478;
+  --accent-teal-tint: #e6f3f6;
+
+  --accent-rose: #a63d57;
+  --accent-rose-tint: #fbecef;
+
+  --accent-indigo: #3b5486;
+  --accent-indigo-tint: #ebf0fa;
+
+  --accent-olive: #5b6e2d;
+  --accent-olive-tint: #eff4e4;
+
+  --danger: #b83b3b;
+  --danger-tint: #fdecec;
+  --success: #226b49;
+  --success-tint: #e6f5ed;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(29, 36, 32, 0.05);
+  --shadow-sm: 0 2px 8px rgba(29, 36, 32, 0.05), 0 1px 2px rgba(29, 36, 32, 0.04);
+  --shadow-md: 0 10px 28px rgba(29, 36, 32, 0.08), 0 2px 6px rgba(29, 36, 32, 0.04);
+  --shadow-lg: 0 20px 48px rgba(29, 36, 32, 0.16), 0 4px 12px rgba(29, 36, 32, 0.06);
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Radii */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-full: 999px;
+
+  /* Layout */
+  --sidebar-w: 256px;
+  --header-h: 64px;
+  --bottom-nav-h: 68px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 240ms;
+}
