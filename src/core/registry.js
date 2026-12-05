@@ -57,6 +57,17 @@ export const BUILTIN_MODULES = [
     bottomNav: true,
   },
   {
+    id: 'meals',
+    name: 'Menu Makanan',
+    shortName: 'Menu',
+    description: 'Catat rencana menu harian, request masakan keluarga, dan kirim bahannya ke daftar belanja.',
+    icon: 'utensils',
+    accent: 'olive',
+    ownerHint: 'Ibu & Semua',
+    core: false,
+    bottomNav: false,
+  },
+  {
     id: 'allowance',
     name: 'Jajan Anak',
     shortName: 'Jajan',

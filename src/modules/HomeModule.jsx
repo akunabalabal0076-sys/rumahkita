@@ -28,6 +28,7 @@ export function HomeModule({ onOpenQuickAdd }) {
   const monthSummary = getMonthlyExpenseSummary(currentMonthISO());
 
   const todaySchedules = state.schedules.filter((s) => s.dayOfWeek === todayKey);
+  const todayMeals = (state.mealPlans || []).filter((m) => m.dayOfWeek === todayKey);
   const pendingShopping = state.shoppingChecklist.filter((c) => !c.checked);
   const activeModules = getEnabledNavModules(state).filter(
     (m) => m.id !== 'home' && m.id !== 'settings'
@@ -47,6 +48,9 @@ export function HomeModule({ onOpenQuickAdd }) {
     }
     if (mod.id === 'shopping') {
       return `${pendingShopping.length} barang belum dibeli`;
+    }
+    if (mod.id === 'meals') {
+      return `${todayMeals.length} menu hari ini`;
     }
     if (mod.id === 'allowance') {
       const children = state.members.filter((m) => m.role === 'child');
@@ -312,6 +316,43 @@ export function HomeModule({ onOpenQuickAdd }) {
           )}
         </section>
       </div>
+
+      {/* Today's Food Menu Preview */}
+      {state.enabledModules?.meals !== false && (
+        <section className="card" aria-labelledby="home-meals-heading">
+          <div className="card-header">
+            <div>
+              <h2 id="home-meals-heading" className="card-title">
+                Menu Makanan Hari Ini ({todayKey})
+              </h2>
+              <p className="card-subtitle">Rencana sarapan, makan siang, dan makan malam keluarga</p>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveRoute('meals')}>
+              Kelola menu
+              <Icon name="arrowRight" size={14} />
+            </button>
+          </div>
+
+          {todayMeals.length === 0 ? (
+            <div className="empty-state" style={{ padding: '18px 10px' }}>
+              <div className="empty-state-title">Belum ada menu untuk hari {todayKey}</div>
+              <p className="empty-state-desc">Catat rencana masakan hari ini di Menu Makanan.</p>
+            </div>
+          ) : (
+            <div className="grid-3">
+              {todayMeals.map((meal) => (
+                <div key={meal.id} className="list-row" style={{ flexDirection: 'column', gap: 6 }}>
+                  <span className="badge badge-brand">{meal.mealTime}</span>
+                  <div className="row-title">{meal.name}</div>
+                  {meal.note && (
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{meal.note}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Modular Feature Directory */}
       <section aria-labelledby="home-modules-heading">

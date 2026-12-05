@@ -329,6 +329,100 @@ export function FamilyProvider({ children }) {
     notify('Jadwal dihapus');
   }, [updateState, notify]);
 
+  // --- Meals / Menu Makanan ---
+  const addMealPlan = useCallback((meal) => {
+    const entry = {
+      id: uid('meal'),
+      dayOfWeek: meal.dayOfWeek || 'Senin',
+      mealTime: meal.mealTime || 'Makan Siang',
+      name: meal.name.trim(),
+      requestedBy: meal.requestedBy || state.activeMemberId || 'all',
+      ingredients: (meal.ingredients || '').trim(),
+      note: (meal.note || '').trim(),
+    };
+    updateState((prev) => ({
+      ...prev,
+      mealPlans: [...(prev.mealPlans || []), entry],
+    }));
+    notify(`Menu "${entry.name}" ditambahkan`);
+  }, [state.activeMemberId, updateState, notify]);
+
+  const deleteMealPlan = useCallback((id) => {
+    updateState((prev) => ({
+      ...prev,
+      mealPlans: (prev.mealPlans || []).filter((m) => m.id !== id),
+    }));
+    notify('Menu dihapus dari jadwal');
+  }, [updateState, notify]);
+
+  const addMealIdea = useCallback((idea) => {
+    const entry = {
+      id: uid('idea'),
+      name: idea.name.trim(),
+      category: idea.category || 'Lauk Utama',
+      requestedBy: idea.requestedBy || state.activeMemberId || 'all',
+      ingredients: (idea.ingredients || '').trim(),
+      note: (idea.note || '').trim(),
+    };
+    updateState((prev) => ({
+      ...prev,
+      mealIdeas: [entry, ...(prev.mealIdeas || [])],
+    }));
+    notify(`Ide menu "${entry.name}" tersimpan`);
+  }, [state.activeMemberId, updateState, notify]);
+
+  const deleteMealIdea = useCallback((id) => {
+    updateState((prev) => ({
+      ...prev,
+      mealIdeas: (prev.mealIdeas || []).filter((i) => i.id !== id),
+    }));
+    notify('Ide menu dihapus');
+  }, [updateState, notify]);
+
+  const sendIngredientsToShopping = useCallback((ingredientsText, mealName) => {
+    const parts = (ingredientsText || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+
+    let addedCount = 0;
+    updateState((prev) => {
+      const existingNames = new Set(
+        (prev.shoppingChecklist || [])
+          .filter((c) => !c.checked)
+          .map((c) => c.name.toLowerCase())
+      );
+      const newItems = [];
+      parts.forEach((p) => {
+        if (!existingNames.has(p.toLowerCase())) {
+          existingNames.add(p.toLowerCase());
+          newItems.push({
+            id: uid('chk'),
+            name: p,
+            qty: 'secukupnya',
+            category: 'Dapur',
+            estPrice: 0,
+            addedBy: state.activeMemberId,
+            checked: false,
+          });
+        }
+      });
+      addedCount = newItems.length;
+      if (newItems.length === 0) return prev;
+      return {
+        ...prev,
+        shoppingChecklist: [...newItems, ...(prev.shoppingChecklist || [])],
+      };
+    });
+
+    if (addedCount > 0) {
+      notify(`${addedCount} bahan "${mealName}" masuk Checklist Belanja`);
+    } else {
+      notify('Semua bahan sudah ada di Checklist Belanja');
+    }
+  }, [state.activeMemberId, updateState, notify]);
+
   // --- Modularity: Toggle Built-in & Create Custom Modules ---
   const toggleModuleEnabled = useCallback((moduleId) => {
     updateState((prev) => {
@@ -665,6 +759,11 @@ export function FamilyProvider({ children }) {
       addSchedule,
       toggleScheduleToday,
       deleteSchedule,
+      addMealPlan,
+      deleteMealPlan,
+      addMealIdea,
+      deleteMealIdea,
+      sendIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
       toggleCustomModuleEnabled,
@@ -707,6 +806,11 @@ export function FamilyProvider({ children }) {
       addSchedule,
       toggleScheduleToday,
       deleteSchedule,
+      addMealPlan,
+      deleteMealPlan,
+      addMealIdea,
+      deleteMealIdea,
+      sendIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
       toggleCustomModuleEnabled,

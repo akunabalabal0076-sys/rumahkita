@@ -10,6 +10,7 @@ import { BoardModule } from './modules/BoardModule';
 import { CustomModuleView } from './modules/CustomModuleView';
 import { ExpensesModule } from './modules/ExpensesModule';
 import { HomeModule } from './modules/HomeModule';
+import { MealsModule } from './modules/MealsModule';
 import { ScheduleModule } from './modules/ScheduleModule';
 import { SettingsModule } from './modules/SettingsModule';
 import { ShoppingModule } from './modules/ShoppingModule';
@@ -43,6 +44,8 @@ function RumahKitaShell() {
         return <VehicleModule />;
       case 'shopping':
         return <ShoppingModule />;
+      case 'meals':
+        return <MealsModule />;
       case 'allowance':
         return <AllowanceModule />;
       case 'schedule':
