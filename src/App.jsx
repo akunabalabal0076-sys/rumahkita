@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AuthGate } from './components/AuthGate';
 import { Icon } from './components/Icons';
 import { Modal } from './components/Modal';
 import { ProfileBar } from './components/ProfileBar';
@@ -17,17 +18,42 @@ import { ShoppingModule } from './modules/ShoppingModule';
 import { VehicleModule } from './modules/VehicleModule';
 
 function RumahKitaShell() {
-  const { state, activeRoute, setActiveRoute, urgentAlerts, toast } = useFamily();
+  const {
+    state,
+    activeRoute,
+    setActiveRoute,
+    activeMember,
+    isAuthenticated,
+    isChild,
+    urgentAlerts,
+    toast,
+  } = useFamily();
   const [quickAddState, setQuickAddState] = useState({ open: false, tab: 'reminder' });
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
-  const navModules = getEnabledNavModules(state);
+  const navModules = getEnabledNavModules(state, activeMember?.role || 'child');
   const activeNav = navModules.find((m) => m.id === activeRoute) || navModules[0];
 
-  // Update document title per module for SEO / browser tab clarity
   useEffect(() => {
+    if (!isAuthenticated) {
+      document.title = 'Masuk — RumahKita';
+      return;
+    }
     document.title = activeNav ? `${activeNav.name} — RumahKita` : 'RumahKita — Hub Keluarga';
-  }, [activeNav]);
+  }, [activeNav, isAuthenticated]);
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <AuthGate />
+        {toast && (
+          <div key={toast.id} className="toast" role="status" aria-live="polite">
+            {toast.message}
+          </div>
+        )}
+      </>
+    );
+  }
 
   function openQuickAdd(tab = 'reminder') {
     setQuickAddState({ open: true, tab });
@@ -35,8 +61,18 @@ function RumahKitaShell() {
 
   function renderActiveModule() {
     if (activeRoute.startsWith('custom:')) {
-      return <CustomModuleView customId={activeRoute.slice('custom:'.length)} />;
+      const cid = activeRoute.slice('custom:'.length);
+      const customMod = (state.customModules || []).find((m) => m.id === cid);
+      if (isChild && customMod?.parentOnly) {
+        return <HomeModule onOpenQuickAdd={openQuickAdd} />;
+      }
+      return <CustomModuleView customId={cid} />;
     }
+
+    if (isChild && (activeRoute === 'vehicle' || activeRoute === 'expenses' || activeRoute === 'settings')) {
+      return <HomeModule onOpenQuickAdd={openQuickAdd} />;
+    }
+
     switch (activeRoute) {
       case 'board':
         return <BoardModule />;
@@ -60,13 +96,25 @@ function RumahKitaShell() {
     }
   }
 
-  // Mobile bottom nav: 4 primary items + "Semua" drawer
   const mobilePrimaryIds = ['home', 'board', 'shopping', 'allowance'].filter((id) =>
     navModules.some((m) => m.id === id)
   );
   const mobilePrimary = mobilePrimaryIds
     .map((id) => navModules.find((m) => m.id === id))
     .filter(Boolean);
+
+  const visibleBoardCount = state.boardPosts.filter((p) => {
+    if (p.done) return false;
+    if (
+      isChild &&
+      p.targetId !== 'all' &&
+      p.targetId !== activeMember?.id &&
+      p.authorId !== activeMember?.id
+    ) {
+      return false;
+    }
+    return true;
+  }).length;
 
   return (
     <div className="app-shell">
@@ -83,14 +131,14 @@ function RumahKitaShell() {
         </div>
 
         <nav className="nav-list" aria-label="Menu modul keluarga">
-          <div className="nav-group-label">Menu Keluarga</div>
+          <div className="nav-group-label">{isChild ? 'Menu Anak' : 'Menu Keluarga'}</div>
           {navModules
             .filter((m) => m.id !== 'settings' && !m.isCustom)
             .map((mod) => {
               const isActive = activeRoute === mod.id;
               const badgeCount =
                 mod.id === 'board'
-                  ? state.boardPosts.filter((p) => !p.done).length
+                  ? visibleBoardCount
                   : mod.id === 'vehicle'
                   ? urgentAlerts.filter((a) => a.route === 'vehicle').length
                   : 0;
@@ -134,17 +182,19 @@ function RumahKitaShell() {
           )}
         </nav>
 
-        <div className="sidebar-footer">
-          <button
-            id="nav-settings"
-            type="button"
-            className={`nav-item ${activeRoute === 'settings' ? 'is-active' : ''}`}
-            onClick={() => setActiveRoute('settings')}
-          >
-            <Icon name="grid" size={18} />
-            <span>Kelola & Tambah Modul</span>
-          </button>
-        </div>
+        {!isChild && (
+          <div className="sidebar-footer">
+            <button
+              id="nav-settings"
+              type="button"
+              className={`nav-item ${activeRoute === 'settings' ? 'is-active' : ''}`}
+              onClick={() => setActiveRoute('settings')}
+            >
+              <Icon name="grid" size={18} />
+              <span>Kelola & Tambah Modul</span>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Main Content Area */}
@@ -231,7 +281,7 @@ function RumahKitaShell() {
       </Modal>
 
       <QuickAddModal
-        key={`${quickAddState.open}-${quickAddState.tab}`}
+        key={`${quickAddState.open}-${quickAddState.tab}-${activeMember?.id}`}
         open={quickAddState.open}
         initialTab={quickAddState.tab}
         onClose={() => setQuickAddState((s) => ({ ...s, open: false }))}

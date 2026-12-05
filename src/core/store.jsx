@@ -1,32 +1,81 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  clearCloudConfig,
+  clearInviteQueryParam,
+  fetchFamilyRoom,
+  getClientId,
+  loadCloudConfig,
+  normalizeRoomCode,
+  parseInviteFromUrl,
+  saveCloudConfig,
+  saveFamilyRoom,
+  subscribeFamilyRoom,
+} from './cloudSync';
 import { currentMonthISO, daysUntil, todayISO, uid } from './format';
 import { createSeedState } from './seedData';
 import { defaultStorage } from './storage';
 
+const DEVICE_SESSION_KEY = 'rumahkita.deviceSession.v1';
 const FamilyContext = createContext(null);
 
-function loadInitialState() {
-  const saved = defaultStorage.load();
-  if (saved && Array.isArray(saved.members) && saved.members.length > 0) {
-    const seed = createSeedState();
-    return {
-      ...seed,
-      ...saved,
-      enabledModules: { ...seed.enabledModules, ...(saved.enabledModules || {}) },
-      customModules: Array.isArray(saved.customModules) ? saved.customModules : [],
-    };
+function normalizeState(raw) {
+  const seed = createSeedState();
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.members) || raw.members.length === 0) {
+    return seed;
   }
-  return createSeedState();
+  const members = raw.members.map((m) => ({
+    ...m,
+    pin: typeof m.pin === 'string' && m.pin.length > 0 ? m.pin : m.role === 'parent' ? '1234' : '0000',
+  }));
+  return {
+    ...seed,
+    ...raw,
+    members,
+    enabledModules: { ...seed.enabledModules, ...(raw.enabledModules || {}) },
+    mealPlans: Array.isArray(raw.mealPlans) ? raw.mealPlans : seed.mealPlans,
+    mealIdeas: Array.isArray(raw.mealIdeas) ? raw.mealIdeas : seed.mealIdeas,
+    customModules: Array.isArray(raw.customModules) ? raw.customModules : [],
+  };
+}
+
+function loadDeviceSession() {
+  try {
+    const raw = window.localStorage.getItem(DEVICE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.memberId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveDeviceSession(session) {
+  try {
+    if (!session) {
+      window.localStorage.removeItem(DEVICE_SESSION_KEY);
+    } else {
+      window.localStorage.setItem(DEVICE_SESSION_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export function FamilyProvider({ children }) {
-  const [state, setState] = useState(loadInitialState);
+  const [state, setState] = useState(() => normalizeState(defaultStorage.load()));
+  const [deviceSession, setDeviceSession] = useState(loadDeviceSession);
+  const [cloudConfig, setCloudConfig] = useState(loadCloudConfig);
+  const [syncStatus, setSyncStatus] = useState(() => (loadCloudConfig() ? 'connecting' : 'local'));
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [inviteBanner, setInviteBanner] = useState('');
   const [activeRoute, setActiveRoute] = useState('home');
   const [toast, setToast] = useState(null);
 
-  useEffect(() => {
-    defaultStorage.save(state);
-  }, [state]);
+  const clientIdRef = useRef(getClientId());
+  const skipNextPushRef = useRef(true);
+  const pushTimerRef = useRef(null);
 
   const notify = useCallback((message) => {
     setToast({ id: Date.now(), message });
@@ -38,10 +87,143 @@ export function FamilyProvider({ children }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const activeMember = useMemo(
-    () => state.members.find((m) => m.id === state.activeMemberId) || state.members[0],
-    [state.members, state.activeMemberId]
-  );
+  // Save state to localStorage and debounced push to Supabase when connected
+  useEffect(() => {
+    defaultStorage.save(state);
+
+    if (!cloudConfig) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(async () => {
+      try {
+        setSyncStatus('syncing');
+        // Strip device-local activeMemberId before syncing shared family data
+        const sharedPayload = { ...state };
+        delete sharedPayload.activeMemberId;
+        await saveFamilyRoom(cloudConfig, sharedPayload, clientIdRef.current);
+        setSyncStatus('synced');
+        setSyncError('');
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err.message || 'Gagal sinkronisasi ke cloud');
+      }
+    }, 450);
+
+    return () => {
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    };
+  }, [state, cloudConfig]);
+
+  // Pull from Supabase + subscribe Realtime whenever cloudConfig is active
+  useEffect(() => {
+    if (!cloudConfig) return;
+
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    async function initCloud() {
+      setSyncStatus('connecting');
+      setSyncError('');
+      try {
+        const row = await fetchFamilyRoom(cloudConfig);
+        if (cancelled) return;
+        if (row && row.data) {
+          skipNextPushRef.current = true;
+          setState(normalizeState(row.data));
+          setLastSyncedAt(row.updated_at || new Date().toISOString());
+        }
+        setSyncStatus('synced');
+
+        unsubscribe = subscribeFamilyRoom(
+          cloudConfig,
+          (remoteData, updatedAt) => {
+            skipNextPushRef.current = true;
+            setState(normalizeState(remoteData));
+            setLastSyncedAt(updatedAt || new Date().toISOString());
+            setSyncStatus('synced');
+          },
+          clientIdRef.current
+        );
+      } catch (err) {
+        if (cancelled) return;
+        setSyncStatus('error');
+        setSyncError(err.message || 'Tidak dapat terhubung ke Supabase');
+      }
+    }
+
+    initCloud();
+
+    const onFocus = async () => {
+      try {
+        const row = await fetchFamilyRoom(cloudConfig);
+        if (!cancelled && row && row.data) {
+          skipNextPushRef.current = true;
+          setState(normalizeState(row.data));
+          setLastSyncedAt(row.updated_at || new Date().toISOString());
+          setSyncStatus('synced');
+        }
+      } catch {
+        // ignore transient offline focus refresh
+      }
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [cloudConfig]);
+
+  // Auto-handle ?join=... invite link from WhatsApp!
+  useEffect(() => {
+    const invite = parseInviteFromUrl();
+    if (!invite) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        setSyncStatus('connecting');
+        const row = await fetchFamilyRoom(invite);
+        if (cancelled) return;
+        saveCloudConfig(invite);
+        setCloudConfig(invite);
+        clearInviteQueryParam();
+        // Reset device login so the invited member picks their own profile & PIN
+        saveDeviceSession(null);
+        setDeviceSession(null);
+        if (row && row.data) {
+          skipNextPushRef.current = true;
+          setState(normalizeState(row.data));
+        }
+        setInviteBanner(`Terhubung ke Ruang Keluarga "${invite.roomCode}"! Pilih profil kamu di bawah.`);
+        notify(`Terhubung ke ruang ${invite.roomCode}`);
+      } catch (err) {
+        if (cancelled) return;
+        setSyncError(err.message || 'Link undangan tidak valid atau gagal terhubung');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
+
+  const activeMember = useMemo(() => {
+    if (deviceSession?.memberId) {
+      return state.members.find((m) => m.id === deviceSession.memberId) || null;
+    }
+    return null;
+  }, [state.members, deviceSession]);
+
+  const isAuthenticated = Boolean(activeMember);
+  const isParent = activeMember?.role === 'parent';
+  const isChild = activeMember?.role === 'child';
 
   const memberById = useCallback(
     (id) => state.members.find((m) => m.id === id) || null,
@@ -52,11 +234,132 @@ export function FamilyProvider({ children }) {
     setState((prev) => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }));
   }, []);
 
-  // --- Member actions ---
-  const setActiveMember = useCallback((id) => {
-    updateState({ activeMemberId: id });
-  }, [updateState]);
+  // --- Auth & Device Session Actions ---
+  const loginAsMember = useCallback(
+    (memberId, pinInput) => {
+      const target = state.members.find((m) => m.id === memberId);
+      if (!target) return { ok: false, error: 'Anggota tidak ditemukan.' };
+      const expectedPin = target.pin || (target.role === 'parent' ? '1234' : '0000');
+      if (String(pinInput || '').trim() !== expectedPin) {
+        return { ok: false, error: 'PIN salah. Coba cek lagi ya.' };
+      }
+      const nextSession = { memberId: target.id, loggedInAt: new Date().toISOString() };
+      saveDeviceSession(nextSession);
+      setDeviceSession(nextSession);
+      setActiveRoute('home');
+      setInviteBanner('');
+      notify(`Masuk sebagai ${target.name} ${target.avatar}`);
+      return { ok: true };
+    },
+    [state.members, notify]
+  );
 
+  const logoutDevice = useCallback(() => {
+    saveDeviceSession(null);
+    setDeviceSession(null);
+    setActiveRoute('home');
+  }, []);
+
+  // Parent can switch straight to child or self; switching to another parent checks PIN in UI
+  const setActiveMember = useCallback(
+    (id) => {
+      const target = state.members.find((m) => m.id === id);
+      if (!target) return;
+      const nextSession = { memberId: target.id, loggedInAt: new Date().toISOString() };
+      saveDeviceSession(nextSession);
+      setDeviceSession(nextSession);
+      if (target.role === 'child') {
+        setActiveRoute('home');
+      }
+      notify(`Aktif sebagai ${target.name} ${target.avatar}`);
+    },
+    [state.members, notify]
+  );
+
+  // --- Cloud Sync Management ---
+  const connectCloudRoom = useCallback(
+    async ({ url, anonKey, roomCode, action = 'auto' }) => {
+      const cleanConfig = {
+        url: String(url || '').trim().replace(/\/+$/, ''),
+        anonKey: String(anonKey || '').trim(),
+        roomCode: normalizeRoomCode(roomCode),
+      };
+      if (!cleanConfig.url || !cleanConfig.anonKey || !cleanConfig.roomCode) {
+        return { ok: false, error: 'Lengkapi Project URL, Anon Key, dan Kode Keluarga.' };
+      }
+
+      try {
+        setSyncStatus('connecting');
+        setSyncError('');
+        const existing = await fetchFamilyRoom(cleanConfig);
+
+        if (action === 'join' && !existing) {
+          setSyncStatus(cloudConfig ? 'synced' : 'local');
+          return {
+            ok: false,
+            error: `Kode Keluarga "${cleanConfig.roomCode}" belum ditemukan. Cek ejaan atau buat ruang baru.`,
+          };
+        }
+
+        if (existing && existing.data) {
+          skipNextPushRef.current = true;
+          setState(normalizeState(existing.data));
+          setLastSyncedAt(existing.updated_at || new Date().toISOString());
+        } else {
+          const sharedPayload = { ...state };
+          delete sharedPayload.activeMemberId;
+          await saveFamilyRoom(cleanConfig, sharedPayload, clientIdRef.current);
+          setLastSyncedAt(new Date().toISOString());
+        }
+
+        saveCloudConfig(cleanConfig);
+        setCloudConfig(cleanConfig);
+        setSyncStatus('synced');
+        notify(
+          existing
+            ? `Berhasil bergabung ke ruang "${cleanConfig.roomCode}"`
+            : `Ruang cloud "${cleanConfig.roomCode}" dibuat & tersinkron!`
+        );
+        return { ok: true, joinedExisting: Boolean(existing) };
+      } catch (err) {
+        setSyncStatus('error');
+        const msg = err.message || 'Gagal terhubung ke Supabase. Pastikan tabel family_rooms sudah dibuat.';
+        setSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [cloudConfig, state, notify]
+  );
+
+  const disconnectCloud = useCallback(() => {
+    clearCloudConfig();
+    setCloudConfig(null);
+    setSyncStatus('local');
+    setSyncError('');
+    notify('Sinkronisasi cloud dimatikan (mode lokal)');
+  }, [notify]);
+
+  const syncNow = useCallback(async () => {
+    if (!cloudConfig) return;
+    try {
+      setSyncStatus('syncing');
+      const row = await fetchFamilyRoom(cloudConfig);
+      if (row && row.data) {
+        skipNextPushRef.current = true;
+        setState(normalizeState(row.data));
+        setLastSyncedAt(row.updated_at || new Date().toISOString());
+      }
+      setSyncStatus('synced');
+      setSyncError('');
+      notify('Data keluarga sudah paling baru');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err.message || 'Gagal menyinkronkan data');
+      notify('Gagal sinkronisasi, cek koneksi internet');
+    }
+  }, [cloudConfig, notify]);
+
+  // --- Member actions ---
   const addMember = useCallback((member) => {
     const newMember = {
       id: uid('mem'),
@@ -65,6 +368,7 @@ export function FamilyProvider({ children }) {
       avatar: member.avatar || '🙂',
       color: member.color || '#245947',
       tint: member.tint || '#E7F2ED',
+      pin: String(member.pin || (member.role === 'parent' ? '1234' : '0000')).trim(),
       weeklyAllowance: Number(member.weeklyAllowance) || 0,
     };
     updateState((prev) => ({ ...prev, members: [...prev.members, newMember] }));
@@ -82,11 +386,9 @@ export function FamilyProvider({ children }) {
   const deleteMember = useCallback((id) => {
     updateState((prev) => {
       if (prev.members.length <= 1) return prev;
-      const next = prev.members.filter((m) => m.id !== id);
       return {
         ...prev,
-        members: next,
-        activeMemberId: prev.activeMemberId === id ? next[0].id : prev.activeMemberId,
+        members: prev.members.filter((m) => m.id !== id),
       };
     });
     notify('Anggota dihapus');
@@ -99,7 +401,7 @@ export function FamilyProvider({ children }) {
       type: post.type || 'reminder',
       title: post.title.trim(),
       note: (post.note || '').trim(),
-      authorId: post.authorId || state.activeMemberId,
+      authorId: post.authorId || activeMember?.id || state.members[0]?.id,
       targetId: post.targetId || 'all',
       dueDate: post.dueDate || '',
       dueTime: post.dueTime || '',
@@ -110,7 +412,7 @@ export function FamilyProvider({ children }) {
     };
     updateState((prev) => ({ ...prev, boardPosts: [entry, ...prev.boardPosts] }));
     notify(entry.type === 'reminder' ? 'Pengingat keluarga disimpan' : 'Pesan ditempel ke papan');
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, state.members, updateState, notify]);
 
   const toggleBoardDone = useCallback((id) => {
     updateState((prev) => ({
@@ -171,7 +473,7 @@ export function FamilyProvider({ children }) {
       nextKm: Number(rec.nextKm) || 0,
       nextDate: rec.nextDate || '',
       notes: (rec.notes || '').trim(),
-      createdBy: state.activeMemberId,
+      createdBy: activeMember?.id || 'ayah',
     };
     updateState((prev) => ({
       ...prev,
@@ -187,7 +489,7 @@ export function FamilyProvider({ children }) {
       }),
     }));
     notify('Catatan service tersimpan');
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, updateState, notify]);
 
   const deleteServiceRecord = useCallback((id) => {
     updateState((prev) => ({
@@ -205,7 +507,7 @@ export function FamilyProvider({ children }) {
       qty: (item.qty || '1').trim(),
       category: item.category || 'Dapur',
       estPrice: Number(item.estPrice) || 0,
-      addedBy: item.addedBy || state.activeMemberId,
+      addedBy: item.addedBy || activeMember?.id || state.members[0]?.id,
       checked: false,
     };
     updateState((prev) => ({
@@ -213,7 +515,7 @@ export function FamilyProvider({ children }) {
       shoppingChecklist: [entry, ...prev.shoppingChecklist],
     }));
     notify(`"${entry.name}" masuk daftar belanja`);
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, state.members, updateState, notify]);
 
   const toggleChecklistItem = useCallback((id) => {
     updateState((prev) => ({
@@ -239,7 +541,7 @@ export function FamilyProvider({ children }) {
       category: log.category || 'Belanja Harian',
       itemsSummary: (log.itemsSummary || '').trim(),
       total: Number(log.total) || 0,
-      buyerId: log.buyerId || state.activeMemberId,
+      buyerId: log.buyerId || activeMember?.id || 'ibu',
     };
     updateState((prev) => ({
       ...prev,
@@ -249,7 +551,7 @@ export function FamilyProvider({ children }) {
         : prev.shoppingChecklist,
     }));
     notify('Catatan belanja tersimpan');
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, updateState, notify]);
 
   const deleteShoppingLog = useCallback((id) => {
     updateState((prev) => ({
@@ -336,7 +638,7 @@ export function FamilyProvider({ children }) {
       dayOfWeek: meal.dayOfWeek || 'Senin',
       mealTime: meal.mealTime || 'Makan Siang',
       name: meal.name.trim(),
-      requestedBy: meal.requestedBy || state.activeMemberId || 'all',
+      requestedBy: meal.requestedBy || activeMember?.id || 'all',
       ingredients: (meal.ingredients || '').trim(),
       note: (meal.note || '').trim(),
     };
@@ -345,7 +647,7 @@ export function FamilyProvider({ children }) {
       mealPlans: [...(prev.mealPlans || []), entry],
     }));
     notify(`Menu "${entry.name}" ditambahkan`);
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, updateState, notify]);
 
   const deleteMealPlan = useCallback((id) => {
     updateState((prev) => ({
@@ -360,7 +662,7 @@ export function FamilyProvider({ children }) {
       id: uid('idea'),
       name: idea.name.trim(),
       category: idea.category || 'Lauk Utama',
-      requestedBy: idea.requestedBy || state.activeMemberId || 'all',
+      requestedBy: idea.requestedBy || activeMember?.id || 'all',
       ingredients: (idea.ingredients || '').trim(),
       note: (idea.note || '').trim(),
     };
@@ -369,7 +671,7 @@ export function FamilyProvider({ children }) {
       mealIdeas: [entry, ...(prev.mealIdeas || [])],
     }));
     notify(`Ide menu "${entry.name}" tersimpan`);
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, updateState, notify]);
 
   const deleteMealIdea = useCallback((id) => {
     updateState((prev) => ({
@@ -401,7 +703,7 @@ export function FamilyProvider({ children }) {
           qty: 'secukupnya',
           category: 'Dapur',
           estPrice: 0,
-          addedBy: state.activeMemberId,
+          addedBy: activeMember?.id || 'ibu',
           checked: false,
         });
       }
@@ -416,7 +718,7 @@ export function FamilyProvider({ children }) {
     } else {
       notify('Semua bahan sudah ada di Checklist Belanja');
     }
-  }, [state.shoppingChecklist, state.activeMemberId, updateState, notify]);
+  }, [state.shoppingChecklist, activeMember, updateState, notify]);
 
   // --- Modularity: Toggle Built-in & Create Custom Modules ---
   const toggleModuleEnabled = useCallback((moduleId) => {
@@ -440,6 +742,7 @@ export function FamilyProvider({ children }) {
       icon: mod.icon || 'folder',
       accent: mod.accent || 'brand',
       ownerHint: mod.ownerHint || 'Semua',
+      parentOnly: Boolean(mod.parentOnly),
       hasAmount: Boolean(mod.hasAmount),
       hasDueDate: Boolean(mod.hasDueDate),
       itemPlaceholder: mod.itemPlaceholder || 'Tulis judul catatan...',
@@ -485,7 +788,7 @@ export function FamilyProvider({ children }) {
       date: item.date || todayISO(),
       dueDate: item.dueDate || '',
       note: (item.note || '').trim(),
-      memberId: item.memberId || state.activeMemberId,
+      memberId: item.memberId || activeMember?.id || state.members[0]?.id,
       done: false,
     };
     updateState((prev) => ({
@@ -495,7 +798,7 @@ export function FamilyProvider({ children }) {
       ),
     }));
     notify('Catatan tersimpan');
-  }, [state.activeMemberId, updateState, notify]);
+  }, [activeMember, state.members, updateState, notify]);
 
   const toggleCustomItemDone = useCallback((customId, itemId) => {
     updateState((prev) => ({
@@ -532,13 +835,7 @@ export function FamilyProvider({ children }) {
   }, [updateState, notify]);
 
   const importFullState = useCallback((nextData) => {
-    const seed = createSeedState();
-    setState({
-      ...seed,
-      ...nextData,
-      enabledModules: { ...seed.enabledModules, ...(nextData.enabledModules || {}) },
-      customModules: Array.isArray(nextData.customModules) ? nextData.customModules : [],
-    });
+    setState(normalizeState(nextData));
     notify('Data cadangan berhasil dipulihkan');
   }, [notify]);
 
@@ -548,14 +845,25 @@ export function FamilyProvider({ children }) {
     notify('Data contoh keluarga dimuat ulang');
   }, [notify]);
 
-  // --- Cross-module Aggregations ---
+  // --- Cross-module Role-Aware Urgent Reminders ---
   const urgentAlerts = useMemo(() => {
     const alerts = [];
 
-    // 1) Board reminders due within 3 days or overdue
+    // 1) Board reminders (for child: only posts addressed to all, to child, or authored by child)
     if (state.enabledModules?.board !== false) {
       state.boardPosts
-        .filter((p) => !p.done && (p.pinned || (p.dueDate && daysUntil(p.dueDate) <= 3)))
+        .filter((p) => {
+          if (p.done) return false;
+          if (
+            isChild &&
+            p.targetId !== 'all' &&
+            p.targetId !== activeMember?.id &&
+            p.authorId !== activeMember?.id
+          ) {
+            return false;
+          }
+          return p.pinned || (p.dueDate && daysUntil(p.dueDate) <= 3);
+        })
         .forEach((p) => {
           const d = p.dueDate ? daysUntil(p.dueDate) : null;
           alerts.push({
@@ -571,8 +879,8 @@ export function FamilyProvider({ children }) {
         });
     }
 
-    // 2) Vehicle service alerts (<= 14 days OR <= 500 km left)
-    if (state.enabledModules?.vehicle !== false) {
+    // 2) Vehicle service alerts (Parent only!)
+    if (isParent && state.enabledModules?.vehicle !== false) {
       state.vehicles.forEach((v) => {
         const kmLeft = v.nextServiceKm ? Number(v.nextServiceKm) - Number(v.currentKm || 0) : null;
         const dService = v.nextServiceDate ? daysUntil(v.nextServiceDate) : null;
@@ -610,9 +918,9 @@ export function FamilyProvider({ children }) {
       });
     }
 
-    // 3) Custom module items with upcoming dueDate
+    // 3) Custom module items with upcoming dueDate (respect parentOnly)
     (state.customModules || [])
-      .filter((m) => m.enabled !== false && m.hasDueDate)
+      .filter((m) => m.enabled !== false && m.hasDueDate && !(isChild && m.parentOnly))
       .forEach((m) => {
         (m.items || [])
           .filter((it) => !it.done && it.dueDate && daysUntil(it.dueDate) <= 5)
@@ -632,7 +940,7 @@ export function FamilyProvider({ children }) {
       });
 
     return alerts.sort((a, b) => a.priority - b.priority);
-  }, [state]);
+  }, [state, isParent, isChild, activeMember]);
 
   const getMonthlyExpenseSummary = useCallback(
     (monthIso = currentMonthISO()) => {
@@ -727,12 +1035,25 @@ export function FamilyProvider({ children }) {
       activeRoute,
       setActiveRoute,
       activeMember,
+      isAuthenticated,
+      isParent,
+      isChild,
       memberById,
+      cloudConfig,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      inviteBanner,
       toast,
       notify,
       urgentAlerts,
       getMonthlyExpenseSummary,
+      loginAsMember,
+      logoutDevice,
       setActiveMember,
+      connectCloudRoom,
+      disconnectCloud,
+      syncNow,
       addMember,
       updateMember,
       deleteMember,
@@ -774,12 +1095,25 @@ export function FamilyProvider({ children }) {
       state,
       activeRoute,
       activeMember,
+      isAuthenticated,
+      isParent,
+      isChild,
       memberById,
+      cloudConfig,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      inviteBanner,
       toast,
       notify,
       urgentAlerts,
       getMonthlyExpenseSummary,
+      loginAsMember,
+      logoutDevice,
       setActiveMember,
+      connectCloudRoom,
+      disconnectCloud,
+      syncNow,
       addMember,
       updateMember,
       deleteMember,

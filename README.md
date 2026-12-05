@@ -8,10 +8,13 @@
 2. **Papan Pesan & Pengingat Keluarga** — Titip pesan untuk anggota tertentu atau seluruh keluarga, sematkan di Beranda, dan tandai jatuh tempo biar tidak ada urusan penting yang lupa.
 3. **Service Mobil & Kendaraan (Ayah)** — Daftar kendaraan keluarga, update kilometer cepat, riwayat bengkel & komponen, plus **pengingat otomatis** jika target KM atau tanggal service/pajak STNK sudah dekat.
 4. **Belanjaan & Checklist Bersama (Ibu & Semua)** — Semua anggota bisa titip barang ke checklist, lalu Ibu tinggal centang dan klik **Selesai Belanja → Catat Pengeluaran** agar otomatis masuk riwayat belanja.
-5. **Jajan Anak (Kakak & Adik)** — Catat jajan cepat (1-klik chip camilan), progress bar uang saku mingguan per anak, dan pantauan sisa yang bisa ditabung.
-6. **Jadwal & Tugas Rumah** — Jadwal antar-jemput, les, dan piket rumah harian per penanggung jawab.
-7. **Ringkasan Pengeluaran Bulanan** — Agregasi otomatis dari Belanjaan, Jajan Anak, Service Kendaraan, dan Modul Kustom yang bernominal + target anggaran bulanan.
-8. **Kelola Modul & Tambah Fitur Baru (Tanpa Coding)** — Nyalakan/matikan modul bawaan, tambah template 1-klik (*Tagihan Bulanan*, *Kesehatan & Obat*, *Tabungan Liburan*, *Info Sekolah*), atau buat **Modul Kustom** sendiri dengan kolom nominal & pengingat opsional.
+5. **Menu Makanan Keluarga** — Jadwal menu harian (Sarapan, Bekal, Siang, Malam, Camilan), bank ide & request masakan keluarga, dan tombol 1-klik **Masuk Belanja** untuk mengirim bahan ke checklist.
+6. **Jajan Anak (Kakak & Adik)** — Catat jajan cepat (1-klik chip camilan), progress bar uang saku mingguan per anak, dan pantauan sisa yang bisa ditabung.
+7. **Jadwal & Tugas Rumah** — Jadwal antar-jemput, les, dan piket rumah harian per penanggung jawab.
+8. **Ringkasan Pengeluaran Bulanan** — Agregasi otomatis dari Belanjaan, Jajan Anak, Service Kendaraan, dan Modul Kustom yang bernominal + target anggaran bulanan.
+9. **Hak Akses Role (Orang Tua vs Anak) & PIN 4 Digit** — Anak hanya melihat menu khusus anak (tidak bisa melihat Service Mobil Ayah, Riwayat Belanja Ibu, Ringkasan Pengeluaran, atau Pengaturan) dan tidak bisa berpindah ke akun Orang Tua tanpa PIN.
+10. **Sinkronisasi Online Multi-HP (Supabase Realtime + Link Undangan WhatsApp)** — Jalankan [`supabase/schema.sql`](supabase/schema.sql) sekali di proyek Supabase gratis, hubungkan di menu **Kelola & Tambah Modul → Sinkron Multi-HP**, lalu salin **Link Undangan** ke grup WhatsApp keluarga agar HP Ayah, Ibu, Kakak, dan Adik langsung sinkron real-time.
+11. **Kelola Modul & Tambah Fitur Baru (Tanpa Coding)** — Nyalakan/matikan modul bawaan, tambah template 1-klik, atau buat **Modul Kustom** sendiri.
 
 ## Arsitektur Modular (Siap Berkembang)
 

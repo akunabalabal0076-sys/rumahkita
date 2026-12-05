@@ -1,6 +1,11 @@
 import { useRef, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/Modal';
+import {
+  buildInviteUrl,
+  getEnvSupabaseDefaults,
+  SUPABASE_SQL_SNIPPET,
+} from '../core/cloudSync';
 import { formatRupiah, todayISO } from '../core/format';
 import {
   ACCENT_PALETTE,
@@ -24,23 +29,43 @@ const CUSTOM_ICONS = [
 export function SettingsModule() {
   const {
     state,
+    cloudConfig,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
     setActiveRoute,
     toggleModuleEnabled,
     createCustomModule,
     toggleCustomModuleEnabled,
     deleteCustomModule,
     addMember,
+    updateMember,
     deleteMember,
     updateFamilySettings,
+    connectCloudRoom,
+    disconnectCloud,
+    syncNow,
     importFullState,
     resetDemoData,
     notify,
   } = useFamily();
 
-  const [tab, setTab] = useState('modules');
+  const envDefaults = getEnvSupabaseDefaults();
+
+  const [tab, setTab] = useState('cloud');
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [pinEditMember, setPinEditMember] = useState(null);
+  const [pinDraft, setPinDraft] = useState('');
   const fileInputRef = useRef(null);
+
+  // Cloud sync form
+  const [cloudUrl, setCloudUrl] = useState(cloudConfig?.url || envDefaults.url || '');
+  const [cloudKey, setCloudKey] = useState(cloudConfig?.anonKey || envDefaults.anonKey || '');
+  const [roomCode, setRoomCode] = useState(cloudConfig?.roomCode || 'KELUARGA-KITA');
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudFeedback, setCloudFeedback] = useState('');
+  const [showSql, setShowSql] = useState(false);
 
   // Family name form
   const [familyNameDraft, setFamilyNameDraft] = useState(state.familyName);
@@ -51,6 +76,7 @@ export function SettingsModule() {
   const [cmOwner, setCmOwner] = useState('Semua');
   const [cmIcon, setCmIcon] = useState('folder');
   const [cmAccent, setCmAccent] = useState('brand');
+  const [cmParentOnly, setCmParentOnly] = useState(false);
   const [cmHasAmount, setCmHasAmount] = useState(true);
   const [cmHasDueDate, setCmHasDueDate] = useState(true);
   const [cmCats, setCmCats] = useState('Umum, Penting, Rutin');
@@ -59,9 +85,33 @@ export function SettingsModule() {
   const [memName, setMemName] = useState('');
   const [memRole, setMemRole] = useState('child');
   const [memAvatar, setMemAvatar] = useState('👦🏻');
+  const [memPin, setMemPin] = useState('0000');
   const [memAllowance, setMemAllowance] = useState('75000');
 
   const toggleableBuiltins = BUILTIN_MODULES.filter((m) => !m.core);
+  const inviteLink = cloudConfig ? buildInviteUrl(cloudConfig) : '';
+
+  async function handleConnectCloud(e) {
+    e.preventDefault();
+    setCloudBusy(true);
+    setCloudFeedback('');
+    const res = await connectCloudRoom({ url: cloudUrl, anonKey: cloudKey, roomCode, action: 'auto' });
+    setCloudBusy(false);
+    if (!res.ok) {
+      setCloudFeedback(res.error || 'Gagal menyambungkan ke Supabase.');
+    }
+  }
+
+  function handleCopyInvite() {
+    if (!inviteLink) return;
+    navigator.clipboard?.writeText(inviteLink);
+    notify('Link undangan disalin — tinggal kirim lewat WhatsApp!');
+  }
+
+  function handleCopySql() {
+    navigator.clipboard?.writeText(SUPABASE_SQL_SNIPPET);
+    notify('Script SQL Supabase disalin');
+  }
 
   function handleAddFromTemplate(tpl) {
     const exists = (state.customModules || []).some(
@@ -88,12 +138,14 @@ export function SettingsModule() {
       ownerHint: cmOwner,
       icon: cmIcon,
       accent: cmAccent,
+      parentOnly: cmParentOnly,
       hasAmount: cmHasAmount,
       hasDueDate: cmHasDueDate,
       categories: categories.length > 0 ? categories : ['Umum'],
     });
     setCmName('');
     setCmDesc('');
+    setCmParentOnly(false);
     setCustomModalOpen(false);
     setActiveRoute(route);
   }
@@ -108,10 +160,19 @@ export function SettingsModule() {
       avatar: memAvatar,
       color: accent.color,
       tint: accent.tint,
+      pin: memPin || (memRole === 'parent' ? '1234' : '0000'),
       weeklyAllowance: memRole === 'child' ? Number(memAllowance) || 0 : 0,
     });
     setMemName('');
     setMemberModalOpen(false);
+  }
+
+  function handleSavePin(e) {
+    e.preventDefault();
+    if (!pinEditMember || !pinDraft.trim()) return;
+    updateMember(pinEditMember.id, { pin: pinDraft.trim() });
+    setPinEditMember(null);
+    setPinDraft('');
   }
 
   function handleExportBackup() {
@@ -133,7 +194,7 @@ export function SettingsModule() {
     reader.onload = () => {
       try {
         const parsed = parseBackupPayload(String(reader.result || ''));
-        if (window.confirm('Pulihkan data dari file ini? Data di browser saat ini akan diganti.')) {
+        if (window.confirm('Pulihkan data dari file ini? Data saat ini akan diganti.')) {
           importFullState(parsed);
         }
       } catch (err) {
@@ -148,9 +209,9 @@ export function SettingsModule() {
     <>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Kelola Modul & Keluarga</h1>
+          <h1 className="page-title">Kelola Modul, PIN & Cloud</h1>
           <p className="page-desc">
-            Nyalakan fitur yang dibutuhkan, tambah modul baru tanpa coding, atur profil keluarga, dan cadangkan data.
+            Sambungkan sinkronisasi antar HP, undang anggota keluarga, atur PIN, dan tambah fitur baru sesuai kebutuhan.
           </p>
         </div>
         <button
@@ -164,7 +225,14 @@ export function SettingsModule() {
         </button>
       </div>
 
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" style={{ flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'cloud' ? 'is-active' : ''}`}
+          onClick={() => setTab('cloud')}
+        >
+          Sinkron Multi-HP {cloudConfig ? '●' : ''}
+        </button>
         <button
           type="button"
           className={`tab-btn ${tab === 'modules' ? 'is-active' : ''}`}
@@ -177,7 +245,7 @@ export function SettingsModule() {
           className={`tab-btn ${tab === 'family' ? 'is-active' : ''}`}
           onClick={() => setTab('family')}
         >
-          Anggota Keluarga ({state.members.length})
+          Anggota & PIN ({state.members.length})
         </button>
         <button
           type="button"
@@ -188,9 +256,178 @@ export function SettingsModule() {
         </button>
       </div>
 
+      {/* TAB: CLOUD SYNC & INVITE LINK */}
+      {tab === 'cloud' && (
+        <>
+          {cloudConfig && (
+            <section className="card form-stack">
+              <div className="card-header" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <h2 className="card-title">Terhubung ke Cloud Supabase</h2>
+                    <span className={`badge ${syncStatus === 'error' ? 'badge-danger' : 'badge-success'}`}>
+                      {syncStatus === 'error' ? 'Gangguan' : 'Online Realtime'}
+                    </span>
+                  </div>
+                  <p className="card-subtitle">
+                    Kode Keluarga: <strong>{cloudConfig.roomCode}</strong>
+                    {lastSyncedAt
+                      ? ` • Terakhir sinkron ${new Date(lastSyncedAt).toLocaleTimeString('id-ID')}`
+                      : ''}
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={syncNow}>
+                    <Icon name="refresh" size={14} />
+                    Sinkronkan
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-soft btn-sm"
+                    onClick={() => {
+                      if (window.confirm('Putuskan sinkronisasi cloud di perangkat ini?')) {
+                        disconnectCloud();
+                      }
+                    }}
+                  >
+                    Putuskan
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'var(--brand-tint)',
+                  padding: 16,
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 750, fontSize: 14.5, color: 'var(--brand-ink)' }}>
+                  Undang Ibu, Kakak & Adik (1 Klik Lewat WhatsApp)
+                </div>
+                <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+                  Kirim link undangan ini ke grup WhatsApp keluarga. Saat mereka klik link-nya di HP masing-masing,
+                  aplikasi langsung terhubung ke ruang <strong>{cloudConfig.roomCode}</strong> — tinggal pilih profil
+                  & masukkan PIN masing-masing!
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    className="input"
+                    readOnly
+                    value={inviteLink}
+                    style={{ flex: 1, minWidth: 220, background: 'var(--bg-surface)', fontSize: 12.5 }}
+                    onFocus={(e) => e.target.select()}
+                  />
+                  <button type="button" className="btn btn-primary" onClick={handleCopyInvite}>
+                    <Icon name="copy" size={15} />
+                    Salin Link Undangan
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">
+                  {cloudConfig ? 'Ubah Konfigurasi Supabase' : 'Aktifkan Sinkronisasi Online Antar HP (Gratis)'}
+                </h2>
+                <p className="card-subtitle">
+                  Pakai proyek Supabase gratis agar catatan Ayah, Ibu, Kakak, dan Adik langsung sinkron real-time antar HP.
+                </p>
+              </div>
+            </div>
+
+            <form className="form-stack" onSubmit={handleConnectCloud}>
+              <div className="field">
+                <label htmlFor="set-cloud-room">Kode Keluarga</label>
+                <input
+                  id="set-cloud-room"
+                  className="input"
+                  placeholder="Contoh: KELUARGA-BUDI-2026"
+                  value={roomCode}
+                  onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                  required
+                />
+              </div>
+
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="set-cloud-url">Supabase Project URL</label>
+                  <input
+                    id="set-cloud-url"
+                    type="url"
+                    className="input"
+                    placeholder="https://xxxxxxxx.supabase.co"
+                    value={cloudUrl}
+                    onChange={(e) => setCloudUrl(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="set-cloud-key">Supabase Anon Public Key</label>
+                  <input
+                    id="set-cloud-key"
+                    className="input"
+                    placeholder="eyJhbGciOiJIUzI1NiIs..."
+                    value={cloudKey}
+                    onChange={(e) => setCloudKey(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              {(cloudFeedback || syncError) && (
+                <div className="reminder-strip">
+                  <Icon name="bell" size={16} />
+                  <span>{cloudFeedback || syncError}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="submit" className="btn btn-primary" disabled={cloudBusy}>
+                  <Icon name="cloud" size={16} />
+                  {cloudBusy ? 'Menyambungkan...' : 'Simpan & Hubungkan Cloud'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowSql((v) => !v)}
+                >
+                  {showSql ? 'Tutup Panduan SQL' : 'Lihat Panduan Setup Supabase (1 Menit)'}
+                </button>
+              </div>
+            </form>
+
+            {showSql && (
+              <div className="form-stack" style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-soft)' }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>Langkah Setup Supabase Gratis:</div>
+                <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: 'var(--ink-secondary)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <li>Daftar gratis di <strong>supabase.com</strong> lalu klik <strong>New project</strong>.</li>
+                  <li>Buka menu <strong>SQL Editor → New query</strong>, tempel script SQL di bawah, lalu klik <strong>Run</strong>.</li>
+                  <li>Buka <strong>Project Settings → API</strong>, salin <strong>Project URL</strong> dan <strong>anon public</strong> key ke kolom di atas lalu klik <strong>Simpan & Hubungkan Cloud</strong>.</li>
+                  <li>Setelah terhubung, klik <strong>Salin Link Undangan</strong> dan kirim ke WhatsApp keluarga!</li>
+                </ol>
+                <pre className="code-box">{SUPABASE_SQL_SNIPPET}</pre>
+                <div>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopySql}>
+                    <Icon name="copy" size={14} />
+                    Salin Script SQL
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* TAB: MODULES */}
       {tab === 'modules' && (
         <>
-          {/* One-Click Starter Templates */}
           <section className="card">
             <div className="card-header">
               <div>
@@ -228,6 +465,7 @@ export function SettingsModule() {
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {tpl.parentOnly && <span className="badge badge-terracotta">Khusus Orang Tua</span>}
                       {tpl.hasAmount && <span className="badge badge-brand">Masuk Rekap Rp</span>}
                       {tpl.hasDueDate && <span className="badge badge-amber">Ada Pengingat</span>}
                     </div>
@@ -237,7 +475,6 @@ export function SettingsModule() {
             </div>
           </section>
 
-          {/* Custom Modules Created */}
           {(state.customModules || []).length > 0 && (
             <section className="card">
               <div className="card-header">
@@ -258,6 +495,7 @@ export function SettingsModule() {
                       <div className="row-main">
                         <div className="row-title">{mod.name}</div>
                         <div className="row-meta">
+                          {mod.parentOnly && <span className="badge badge-terracotta">Khusus Orang Tua</span>}
                           <span>{mod.description}</span>
                           <span>• {(mod.items || []).length} catatan</span>
                         </div>
@@ -296,13 +534,12 @@ export function SettingsModule() {
             </section>
           )}
 
-          {/* Built-in Modules Toggle */}
           <section className="card">
             <div className="card-header">
               <div>
                 <h2 className="card-title">Modul Bawaan RumahKita</h2>
                 <p className="card-subtitle">
-                  Matikan modul yang belum dipakai agar tampilan tetap bersih, dan nyalakan lagi kapan saja.
+                  Matikan modul yang belum dipakai agar tampilan tetap bersih. Modul berlabel Khusus Orang Tua otomatis tersembunyi di Mode Anak.
                 </p>
               </div>
             </div>
@@ -320,6 +557,7 @@ export function SettingsModule() {
                       <div className="row-title">{mod.name}</div>
                       <div className="row-meta">
                         <span className="badge badge-neutral">{mod.ownerHint}</span>
+                        {mod.parentOnly && <span className="badge badge-terracotta">Khusus Orang Tua</span>}
                         <span>{mod.description}</span>
                       </div>
                     </div>
@@ -337,6 +575,7 @@ export function SettingsModule() {
         </>
       )}
 
+      {/* TAB: FAMILY MEMBERS & PIN */}
       {tab === 'family' && (
         <>
           <section className="card card-compact">
@@ -366,8 +605,10 @@ export function SettingsModule() {
           <section className="card">
             <div className="card-header">
               <div>
-                <h2 className="card-title">Daftar Anggota Keluarga</h2>
-                <p className="card-subtitle">Semua anggota bisa berganti profil di bagian atas tanpa ribet login</p>
+                <h2 className="card-title">Anggota Keluarga & PIN Masuk</h2>
+                <p className="card-subtitle">
+                  Atur PIN masing-masing anggota agar anak tidak bisa masuk ke profil Ayah/Ibu.
+                </p>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMemberModalOpen(true)}>
                 <Icon name="plus" size={14} />
@@ -387,28 +628,42 @@ export function SettingsModule() {
                   <div className="row-main">
                     <div className="row-title">{m.name}</div>
                     <div className="row-meta">
-                      <span className="badge badge-neutral">
-                        {m.role === 'parent' ? 'Orang Tua' : 'Anak'}
+                      <span className={`badge ${m.role === 'parent' ? 'badge-brand' : 'badge-amber'}`}>
+                        {m.role === 'parent' ? 'Orang Tua (Akses Penuh)' : 'Mode Anak'}
                       </span>
+                      <span className="num">PIN: ••••</span>
                       {m.role === 'child' && (
-                        <span className="num">Uang saku: {formatRupiah(m.weeklyAllowance)}/minggu</span>
+                        <span className="num">• Uang saku: {formatRupiah(m.weeklyAllowance)}/minggu</span>
                       )}
                     </div>
                   </div>
-                  {state.members.length > 1 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-icon"
+                      className="btn btn-secondary btn-sm"
                       onClick={() => {
-                        if (window.confirm(`Hapus ${m.name} dari daftar anggota?`)) {
-                          deleteMember(m.id);
-                        }
+                        setPinEditMember(m);
+                        setPinDraft(m.pin || '');
                       }}
-                      title="Hapus anggota"
                     >
-                      <Icon name="trash" size={15} />
+                      <Icon name="lock" size={13} />
+                      Ubah PIN
                     </button>
-                  )}
+                    {state.members.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => {
+                          if (window.confirm(`Hapus ${m.name} dari daftar anggota?`)) {
+                            deleteMember(m.id);
+                          }
+                        }}
+                        title="Hapus anggota"
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -416,13 +671,13 @@ export function SettingsModule() {
         </>
       )}
 
+      {/* TAB: BACKUP */}
       {tab === 'backup' && (
         <section className="card form-stack">
           <div>
-            <h2 className="card-title">Penyimpanan Lokal & Cadangan Data</h2>
+            <h2 className="card-title">Cadangan & Pemulihan Data (.json)</h2>
             <p className="card-subtitle" style={{ marginTop: 4 }}>
-              Saat ini seluruh catatan tersimpan otomatis di browser perangkat ini (LocalStorage) melalui lapisan{' '}
-              <code>StorageAdapter</code> modular — jadi nanti sangat mudah disambungkan ke server rumah atau cloud.
+              Unduh cadangan penuh kapan saja untuk arsip pribadi, atau pulihkan dari file cadangan sebelumnya.
             </p>
           </div>
 
@@ -520,7 +775,7 @@ export function SettingsModule() {
           </div>
 
           <div className="field">
-            <label htmlFor="new-mod-accent">Warna tema modul</label>
+            <label>Warna tema modul</label>
             <div className="chip-row">
               {ACCENT_PALETTE.map((a) => (
                 <button
@@ -549,6 +804,15 @@ export function SettingsModule() {
               onChange={(e) => setCmCats(e.target.value)}
             />
           </div>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={cmParentOnly}
+              onChange={(e) => setCmParentOnly(e.target.checked)}
+            />
+            Khusus Orang Tua (sembunyikan dari Mode Anak)
+          </label>
 
           <label className="checkbox-row">
             <input
@@ -613,29 +877,72 @@ export function SettingsModule() {
                 id="mem-role"
                 className="select"
                 value={memRole}
-                onChange={(e) => setMemRole(e.target.value)}
+                onChange={(e) => {
+                  setMemRole(e.target.value);
+                  setMemPin(e.target.value === 'parent' ? '1234' : '0000');
+                }}
               >
                 <option value="parent">Orang Tua / Dewasa</option>
                 <option value="child">Anak</option>
               </select>
             </div>
-            {memRole === 'child' && (
-              <div className="field">
-                <label htmlFor="mem-allow">Uang saku mingguan (Rp)</label>
-                <input
-                  id="mem-allow"
-                  type="number"
-                  min="0"
-                  className="input num"
-                  value={memAllowance}
-                  onChange={(e) => setMemAllowance(e.target.value)}
-                />
-              </div>
-            )}
+            <div className="field">
+              <label htmlFor="mem-pin">PIN Masuk (4 digit)</label>
+              <input
+                id="mem-pin"
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                className="input num"
+                value={memPin}
+                onChange={(e) => setMemPin(e.target.value)}
+                required
+              />
+            </div>
           </div>
+
+          {memRole === 'child' && (
+            <div className="field">
+              <label htmlFor="mem-allow">Uang saku mingguan (Rp)</label>
+              <input
+                id="mem-allow"
+                type="number"
+                min="0"
+                className="input num"
+                value={memAllowance}
+                onChange={(e) => setMemAllowance(e.target.value)}
+              />
+            </div>
+          )}
 
           <button type="submit" className="btn btn-primary">
             Tambah ke Keluarga
+          </button>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Member PIN */}
+      <Modal
+        open={Boolean(pinEditMember)}
+        title={`Ubah PIN — ${pinEditMember?.name || ''}`}
+        onClose={() => setPinEditMember(null)}
+      >
+        <form className="form-stack" onSubmit={handleSavePin}>
+          <div className="field">
+            <label htmlFor="edit-member-pin">PIN baru (angka 4–6 digit)</label>
+            <input
+              id="edit-member-pin"
+              type="text"
+              inputMode="numeric"
+              maxLength={8}
+              className="input pin-input num"
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value)}
+              required
+            />
+          </div>
+          <button type="submit" className="btn btn-primary">
+            Simpan PIN Baru
           </button>
         </form>
       </Modal>

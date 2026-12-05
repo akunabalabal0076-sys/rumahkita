@@ -15,6 +15,7 @@ export function HomeModule({ onOpenQuickAdd }) {
   const {
     state,
     activeMember,
+    isChild,
     memberById,
     setActiveRoute,
     urgentAlerts,
@@ -30,7 +31,7 @@ export function HomeModule({ onOpenQuickAdd }) {
   const todaySchedules = state.schedules.filter((s) => s.dayOfWeek === todayKey);
   const todayMeals = (state.mealPlans || []).filter((m) => m.dayOfWeek === todayKey);
   const pendingShopping = state.shoppingChecklist.filter((c) => !c.checked);
-  const activeModules = getEnabledNavModules(state).filter(
+  const activeModules = getEnabledNavModules(state, activeMember?.role || 'child').filter(
     (m) => m.id !== 'home' && m.id !== 'settings'
   );
 
@@ -40,7 +41,13 @@ export function HomeModule({ onOpenQuickAdd }) {
 
   function moduleLiveStat(mod) {
     if (mod.id === 'board') {
-      const open = state.boardPosts.filter((p) => !p.done).length;
+      const open = state.boardPosts.filter((p) => {
+        if (p.done) return false;
+        if (isChild && p.targetId !== 'all' && p.targetId !== activeMember?.id && p.authorId !== activeMember?.id) {
+          return false;
+        }
+        return true;
+      }).length;
       return `${open} catatan aktif`;
     }
     if (mod.id === 'vehicle') {
@@ -53,6 +60,7 @@ export function HomeModule({ onOpenQuickAdd }) {
       return `${todayMeals.length} menu hari ini`;
     }
     if (mod.id === 'allowance') {
+      if (isChild) return 'Pantau uang saku kamu';
       const children = state.members.filter((m) => m.role === 'child');
       return `${children.length} anak dipantau`;
     }
@@ -81,7 +89,9 @@ export function HomeModule({ onOpenQuickAdd }) {
             {greeting}, {activeMember?.name} {activeMember?.avatar}
           </h1>
           <p className="page-desc">
-            Semua pengingat, belanja, jajan anak, dan urusan rumah ada di satu tempat.
+            {isChild
+              ? 'Lihat jadwal hari ini, menu makanan, titip belanja, dan catat jajan kamu di sini.'
+              : 'Semua pengingat, belanja, jajan anak, dan urusan rumah ada di satu tempat.'}
           </p>
         </div>
         <button
@@ -139,24 +149,41 @@ export function HomeModule({ onOpenQuickAdd }) {
             </span>
             <div>
               <div className="quick-label">Catat Jajan</div>
-              <div className="quick-sub">Kakak & Adik</div>
+              <div className="quick-sub">{isChild ? 'Uang saku kamu' : 'Kakak & Adik'}</div>
             </div>
           </button>
 
-          <button
-            id="quick-service"
-            type="button"
-            className="quick-btn"
-            onClick={() => onOpenQuickAdd('service')}
-          >
-            <span className="quick-icon" style={{ background: 'var(--accent-teal-tint)', color: 'var(--accent-teal)' }}>
-              <Icon name="car" size={18} />
-            </span>
-            <div>
-              <div className="quick-label">Service Mobil</div>
-              <div className="quick-sub">Catat KM & bengkel</div>
-            </div>
-          </button>
+          {!isChild ? (
+            <button
+              id="quick-service"
+              type="button"
+              className="quick-btn"
+              onClick={() => onOpenQuickAdd('service')}
+            >
+              <span className="quick-icon" style={{ background: 'var(--accent-teal-tint)', color: 'var(--accent-teal)' }}>
+                <Icon name="car" size={18} />
+              </span>
+              <div>
+                <div className="quick-label">Service Mobil</div>
+                <div className="quick-sub">Catat KM & bengkel</div>
+              </div>
+            </button>
+          ) : (
+            <button
+              id="quick-meals"
+              type="button"
+              className="quick-btn"
+              onClick={() => setActiveRoute('meals')}
+            >
+              <span className="quick-icon" style={{ background: 'var(--accent-olive-tint)', color: 'var(--accent-olive)' }}>
+                <Icon name="utensils" size={18} />
+              </span>
+              <div>
+                <div className="quick-label">Menu Makanan</div>
+                <div className="quick-sub">Lihat & request menu</div>
+              </div>
+            </button>
+          )}
         </div>
       </section>
 
@@ -365,10 +392,12 @@ export function HomeModule({ onOpenQuickAdd }) {
               Pilih modul atau tambahkan fitur baru sesuai kebutuhan keluarga
             </p>
           </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveRoute('settings')}>
-            <Icon name="plus" size={14} />
-            Tambah / Atur Modul
-          </button>
+          {!isChild && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveRoute('settings')}>
+              <Icon name="plus" size={14} />
+              Tambah / Atur Modul
+            </button>
+          )}
         </div>
 
         <div className="grid-3">

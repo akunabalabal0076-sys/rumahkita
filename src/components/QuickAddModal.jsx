@@ -7,13 +7,15 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
   const {
     state,
     activeMember,
+    isChild,
     addBoardPost,
     addChecklistItem,
     addSnackLog,
     addServiceRecord,
   } = useFamily();
 
-  const [tab, setTab] = useState(initialTab);
+  const safeInitialTab = isChild && initialTab === 'service' ? 'reminder' : initialTab;
+  const [tab, setTab] = useState(safeInitialTab);
 
   // Reminder form
   const [remTitle, setRemTitle] = useState('');
@@ -83,7 +85,7 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
     e.preventDefault();
     if (!snackItem.trim() || !snackAmount) return;
     addSnackLog({
-      memberId: snackChild || defaultChildId,
+      memberId: isChild ? activeMember.id : snackChild || defaultChildId,
       item: snackItem,
       amount: Number(snackAmount) || 0,
       category: 'Camilan',
@@ -130,13 +132,15 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
           >
             Jajan Anak
           </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'service' ? 'is-active' : ''}`}
-            onClick={() => setTab('service')}
-          >
-            Service
-          </button>
+          {!isChild && (
+            <button
+              type="button"
+              className={`tab-btn ${tab === 'service' ? 'is-active' : ''}`}
+              onClick={() => setTab('service')}
+            >
+              Service
+            </button>
+          )}
         </div>
 
         {tab === 'reminder' && (

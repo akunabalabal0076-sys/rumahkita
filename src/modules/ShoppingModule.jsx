@@ -9,6 +9,7 @@ const SHOP_CATEGORIES = ['Dapur', 'Sayur & Buah', 'Minuman', 'Rumah Tangga', 'An
 export function ShoppingModule() {
   const {
     state,
+    isChild,
     memberById,
     addChecklistItem,
     toggleChecklistItem,
@@ -99,72 +100,84 @@ export function ShoppingModule() {
     setLogModalOpen(false);
   }
 
+  const activeTab = isChild ? 'checklist' : tab;
+
   return (
     <>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Belanjaan & Checklist Bersama</h1>
+          <h1 className="page-title">
+            {isChild ? 'Titip Belanja Keluarga' : 'Belanjaan & Checklist Bersama'}
+          </h1>
           <p className="page-desc">
-            Siapa saja bisa titip barang ke checklist, lalu Ibu tinggal centang dan catat langsung ke riwayat belanja.
+            {isChild
+              ? 'Tulis barang yang kamu butuhkan supaya Ibu & Ayah tidak lupa saat belanja.'
+              : 'Siapa saja bisa titip barang ke checklist, lalu Ibu tinggal centang dan catat langsung ke riwayat belanja.'}
           </p>
         </div>
-        <button id="btn-add-shop-log" type="button" className="btn btn-primary" onClick={openDirectLog}>
-          <Icon name="plus" size={16} />
-          Catat Belanja
-        </button>
-      </div>
-
-      {/* Summary Row */}
-      <div className="grid-3">
-        <div className="stat-card">
-          <span className="stat-label">Belum Dibeli</span>
-          <span className="stat-value num">{pendingItems.length} barang</span>
-          <span className="stat-hint">Estimasi {formatRupiah(estPendingTotal)}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Sudah Dicentang</span>
-          <span className="stat-value num">{checkedItems.length} barang</span>
-          <span className="stat-hint">Siap dipindah ke riwayat belanja</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Total Belanja Bulan Ini</span>
-          <span className="stat-value num">{formatRupiah(thisMonthTotal)}</span>
-          <span className="stat-hint">{state.shoppingLogs.length} struk tercatat</span>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div className="tabs" role="tablist">
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'checklist' ? 'is-active' : ''}`}
-            onClick={() => setTab('checklist')}
-          >
-            Checklist Bersama ({pendingItems.length})
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${tab === 'history' ? 'is-active' : ''}`}
-            onClick={() => setTab('history')}
-          >
-            Riwayat Belanja ({state.shoppingLogs.length})
-          </button>
-        </div>
-
-        {tab === 'checklist' && checkedItems.length > 0 && (
-          <button
-            id="btn-checkout-checked"
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={openCheckoutFromChecked}
-          >
-            <Icon name="check" size={15} />
-            Selesai Belanja ({checkedItems.length}) → Catat Pengeluaran
+        {!isChild && (
+          <button id="btn-add-shop-log" type="button" className="btn btn-primary" onClick={openDirectLog}>
+            <Icon name="plus" size={16} />
+            Catat Belanja
           </button>
         )}
       </div>
 
-      {tab === 'checklist' && (
+      {/* Summary Row */}
+      {!isChild && (
+        <div className="grid-3">
+          <div className="stat-card">
+            <span className="stat-label">Belum Dibeli</span>
+            <span className="stat-value num">{pendingItems.length} barang</span>
+            <span className="stat-hint">Estimasi {formatRupiah(estPendingTotal)}</span>
+          </div>
+          <div className="stat-card">
+            <span className="stat-label">Sudah Dicentang</span>
+            <span className="stat-value num">{checkedItems.length} barang</span>
+            <span className="stat-hint">Siap dipindah ke riwayat belanja</span>
+          </div>
+          <div className="stat-card">
+            <span className="stat-label">Total Belanja Bulan Ini</span>
+            <span className="stat-value num">{formatRupiah(thisMonthTotal)}</span>
+            <span className="stat-hint">{state.shoppingLogs.length} struk tercatat</span>
+          </div>
+        </div>
+      )}
+
+      {!isChild && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div className="tabs" role="tablist">
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === 'checklist' ? 'is-active' : ''}`}
+              onClick={() => setTab('checklist')}
+            >
+              Checklist Bersama ({pendingItems.length})
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === 'history' ? 'is-active' : ''}`}
+              onClick={() => setTab('history')}
+            >
+              Riwayat Belanja ({state.shoppingLogs.length})
+            </button>
+          </div>
+
+          {activeTab === 'checklist' && checkedItems.length > 0 && (
+            <button
+              id="btn-checkout-checked"
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={openCheckoutFromChecked}
+            >
+              <Icon name="check" size={15} />
+              Selesai Belanja ({checkedItems.length}) → Catat Pengeluaran
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'checklist' && (
         <>
           {/* Inline Quick Add to Shared Checklist */}
           <form className="card card-compact" onSubmit={handleQuickAddItem}>
@@ -275,7 +288,7 @@ export function ShoppingModule() {
         </>
       )}
 
-      {tab === 'history' && (
+      {activeTab === 'history' && (
         <section className="card">
           {state.shoppingLogs.length === 0 ? (
             <div className="empty-state">

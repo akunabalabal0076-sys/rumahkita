@@ -18,19 +18,23 @@ export function AllowanceModule() {
   const {
     state,
     activeMember,
+    isChild,
     memberById,
     addSnackLog,
     deleteSnackLog,
     updateMember,
   } = useFamily();
 
-  const children = useMemo(
-    () => state.members.filter((m) => m.role === 'child'),
-    [state.members]
-  );
+  const children = useMemo(() => {
+    const allKids = state.members.filter((m) => m.role === 'child');
+    if (isChild && activeMember) {
+      return allKids.filter((m) => m.id === activeMember.id);
+    }
+    return allKids;
+  }, [state.members, isChild, activeMember]);
 
   const [selectedChildId, setSelectedChildId] = useState(
-    activeMember?.role === 'child' ? activeMember.id : 'all'
+    isChild && activeMember ? activeMember.id : 'all'
   );
   const [modalOpen, setModalOpen] = useState(false);
   const [allowanceEditChild, setAllowanceEditChild] = useState(null);
@@ -38,7 +42,7 @@ export function AllowanceModule() {
 
   // Snack form
   const [memberId, setMemberId] = useState(
-    activeMember?.role === 'child' ? activeMember.id : children[0]?.id || state.members[0]?.id
+    isChild && activeMember ? activeMember.id : children[0]?.id || state.members[0]?.id
   );
   const [item, setItem] = useState('');
   const [category, setCategory] = useState('Camilan');
@@ -46,7 +50,6 @@ export function AllowanceModule() {
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState('');
 
-  // Calculate 7-day rolling spend per child
   const childStats = useMemo(() => {
     return children.map((child) => {
       const logs = state.snackLogs.filter((s) => s.memberId === child.id);
@@ -68,17 +71,20 @@ export function AllowanceModule() {
     });
   }, [children, state.snackLogs]);
 
+  const effectiveFilterId = isChild && activeMember ? activeMember.id : selectedChildId;
+
   const visibleLogs = useMemo(() => {
     return state.snackLogs
-      .filter((s) => selectedChildId === 'all' || s.memberId === selectedChildId)
+      .filter((s) => effectiveFilterId === 'all' || s.memberId === effectiveFilterId)
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  }, [state.snackLogs, selectedChildId]);
+  }, [state.snackLogs, effectiveFilterId]);
 
   function openAddModal(preset = null, forChildId = null) {
-    const target =
-      forChildId ||
-      (selectedChildId !== 'all' ? selectedChildId : null) ||
-      (activeMember?.role === 'child' ? activeMember.id : children[0]?.id);
+    const target = isChild
+      ? activeMember?.id
+      : forChildId ||
+        (selectedChildId !== 'all' ? selectedChildId : null) ||
+        children[0]?.id;
     if (target) setMemberId(target);
     if (preset) {
       setItem(preset.label);
@@ -97,7 +103,7 @@ export function AllowanceModule() {
     e.preventDefault();
     if (!item.trim() || !amount) return;
     addSnackLog({
-      memberId: memberId || children[0]?.id,
+      memberId: isChild ? activeMember.id : memberId || children[0]?.id,
       item,
       category,
       amount: Number(amount) || 0,
@@ -118,9 +124,13 @@ export function AllowanceModule() {
     <>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Jajan Anak & Uang Saku</h1>
+          <h1 className="page-title">
+            {isChild ? `Jajan & Uang Saku ${activeMember?.name}` : 'Jajan Anak & Uang Saku'}
+          </h1>
           <p className="page-desc">
-            Catat jajan Kakak & Adik dengan cepat, pantau sisa uang saku mingguan, dan latih kebiasaan menabung.
+            {isChild
+              ? 'Catat jajan kamu setiap hari dan lihat sisa uang saku yang bisa ditabung.'
+              : 'Catat jajan Kakak & Adik dengan cepat, pantau sisa uang saku mingguan, dan latih kebiasaan menabung.'}
           </p>
         </div>
         <button
@@ -135,7 +145,7 @@ export function AllowanceModule() {
       </div>
 
       {/* Per-Child Allowance Cards */}
-      <div className="grid-2">
+      <div className={children.length > 1 ? 'grid-2' : ''}>
         {childStats.map(({ child, last7DaysSpend, todaySpend, budget, remaining, ratio, isOver }) => (
           <section key={child.id} className="card">
             <div className="card-header" style={{ marginBottom: 12 }}>
@@ -153,16 +163,18 @@ export function AllowanceModule() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={() => {
-                  setAllowanceEditChild(child);
-                  setAllowanceDraft(String(child.weeklyAllowance || 0));
-                }}
-              >
-                Atur Uang Saku
-              </button>
+              {!isChild && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => {
+                    setAllowanceEditChild(child);
+                    setAllowanceDraft(String(child.weeklyAllowance || 0));
+                  }}
+                >
+                  Atur Uang Saku
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
@@ -252,25 +264,27 @@ export function AllowanceModule() {
             <h2 className="card-title">Riwayat Jajan</h2>
             <p className="card-subtitle">Semua catatan jajan otomatis ikut direkap di pengeluaran bulanan</p>
           </div>
-          <div className="tabs">
-            <button
-              type="button"
-              className={`tab-btn ${selectedChildId === 'all' ? 'is-active' : ''}`}
-              onClick={() => setSelectedChildId('all')}
-            >
-              Semua Anak
-            </button>
-            {children.map((c) => (
+          {!isChild && (
+            <div className="tabs">
               <button
-                key={c.id}
                 type="button"
-                className={`tab-btn ${selectedChildId === c.id ? 'is-active' : ''}`}
-                onClick={() => setSelectedChildId(c.id)}
+                className={`tab-btn ${selectedChildId === 'all' ? 'is-active' : ''}`}
+                onClick={() => setSelectedChildId('all')}
               >
-                {c.avatar} {c.name}
+                Semua Anak
               </button>
-            ))}
-          </div>
+              {children.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`tab-btn ${selectedChildId === c.id ? 'is-active' : ''}`}
+                  onClick={() => setSelectedChildId(c.id)}
+                >
+                  {c.avatar} {c.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {visibleLogs.length === 0 ? (

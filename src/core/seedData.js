@@ -18,6 +18,7 @@ export function createSeedState() {
         avatar: '👨🏻',
         color: '#1D6478',
         tint: '#E6F3F6',
+        pin: '1234',
         weeklyAllowance: 0,
       },
       {
@@ -27,6 +28,7 @@ export function createSeedState() {
         avatar: '👩🏻',
         color: '#A63D57',
         tint: '#FBECEF',
+        pin: '1234',
         weeklyAllowance: 0,
       },
       {
@@ -36,6 +38,7 @@ export function createSeedState() {
         avatar: '🧒🏻',
         color: '#B87318',
         tint: '#FDF4E3',
+        pin: '0000',
         weeklyAllowance: 100000,
       },
       {
@@ -45,6 +48,7 @@ export function createSeedState() {
         avatar: '👧🏻',
         color: '#245947',
         tint: '#E7F2ED',
+        pin: '0000',
         weeklyAllowance: 75000,
       },
     ],

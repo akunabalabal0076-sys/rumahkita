@@ -10,6 +10,7 @@ export function BoardModule() {
   const {
     state,
     activeMember,
+    isChild,
     memberById,
     addBoardPost,
     toggleBoardDone,
@@ -30,8 +31,15 @@ export function BoardModule() {
   const [category, setCategory] = useState('Rumah');
   const [pinned, setPinned] = useState(false);
 
+  const visibleBasePosts = useMemo(() => {
+    if (!isChild) return state.boardPosts;
+    return state.boardPosts.filter(
+      (p) => p.targetId === 'all' || p.targetId === activeMember?.id || p.authorId === activeMember?.id
+    );
+  }, [state.boardPosts, isChild, activeMember]);
+
   const filteredPosts = useMemo(() => {
-    return state.boardPosts
+    return visibleBasePosts
       .filter((p) => {
         if (filter === 'open' && p.done) return false;
         if (filter === 'pinned' && (!p.pinned || p.done)) return false;
@@ -44,10 +52,10 @@ export function BoardModule() {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
       });
-  }, [state.boardPosts, filter, onlyForMe, activeMember]);
+  }, [visibleBasePosts, filter, onlyForMe, activeMember]);
 
-  const openCount = state.boardPosts.filter((p) => !p.done).length;
-  const overdueCount = state.boardPosts.filter(
+  const openCount = visibleBasePosts.filter((p) => !p.done).length;
+  const overdueCount = visibleBasePosts.filter(
     (p) => !p.done && p.dueDate && daysUntil(p.dueDate) < 0
   ).length;
 
@@ -197,23 +205,27 @@ export function BoardModule() {
                   </div>
 
                   <div className="row-end" style={{ flexDirection: 'row', gap: 4 }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon"
-                      onClick={() => toggleBoardPin(post.id)}
-                      title={post.pinned ? 'Lepas sematan' : 'Sematkan di Beranda'}
-                      style={{ color: post.pinned ? 'var(--accent-terracotta)' : undefined }}
-                    >
-                      <Icon name="pin" size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon"
-                      onClick={() => deleteBoardPost(post.id)}
-                      title="Hapus catatan"
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
+                    {!isChild && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => toggleBoardPin(post.id)}
+                        title={post.pinned ? 'Lepas sematan' : 'Sematkan di Beranda'}
+                        style={{ color: post.pinned ? 'var(--accent-terracotta)' : undefined }}
+                      >
+                        <Icon name="pin" size={16} />
+                      </button>
+                    )}
+                    {(!isChild || post.authorId === activeMember?.id) && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => deleteBoardPost(post.id)}
+                        title="Hapus catatan"
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    )}
                   </div>
                 </article>
               );

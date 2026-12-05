@@ -87,6 +87,7 @@ export const BUILTIN_MODULES = [
     accent: 'teal',
     ownerHint: 'Ayah',
     core: false,
+    parentOnly: true,
     bottomNav: false,
   },
   {
@@ -109,17 +110,19 @@ export const BUILTIN_MODULES = [
     accent: 'olive',
     ownerHint: 'Ayah & Ibu',
     core: false,
+    parentOnly: true,
     bottomNav: false,
   },
   {
     id: 'settings',
     name: 'Kelola Modul & Keluarga',
     shortName: 'Modul',
-    description: 'Aktifkan/tambah modul baru, atur anggota keluarga, dan cadangkan data.',
+    description: 'Aktifkan/tambah modul baru, atur anggota keluarga, PIN, dan sinkronisasi cloud.',
     icon: 'grid',
     accent: 'brand',
     ownerHint: 'Pengaturan',
     core: true,
+    parentOnly: true,
     bottomNav: true,
   },
 ];
@@ -132,6 +135,7 @@ export const CUSTOM_MODULE_TEMPLATES = [
     icon: 'receipt',
     accent: 'terracotta',
     ownerHint: 'Ayah & Ibu',
+    parentOnly: true,
     hasAmount: true,
     hasDueDate: true,
     itemPlaceholder: 'Contoh: Listrik PLN bulan ini',
@@ -144,6 +148,7 @@ export const CUSTOM_MODULE_TEMPLATES = [
     icon: 'heart',
     accent: 'rose',
     ownerHint: 'Ibu & Semua',
+    parentOnly: false,
     hasAmount: true,
     hasDueDate: true,
     itemPlaceholder: 'Contoh: Vitamin D anak / Kontrol gigi Kakak',
@@ -156,6 +161,7 @@ export const CUSTOM_MODULE_TEMPLATES = [
     icon: 'sparkles',
     accent: 'teal',
     ownerHint: 'Semua',
+    parentOnly: false,
     hasAmount: true,
     hasDueDate: false,
     itemPlaceholder: 'Contoh: Sisihan bonus bulanan',
@@ -168,6 +174,7 @@ export const CUSTOM_MODULE_TEMPLATES = [
     icon: 'book',
     accent: 'indigo',
     ownerHint: 'Kakak & Adik',
+    parentOnly: false,
     hasAmount: true,
     hasDueDate: true,
     itemPlaceholder: 'Contoh: Uang kas kelas / Ambil rapor',
@@ -175,12 +182,18 @@ export const CUSTOM_MODULE_TEMPLATES = [
   },
 ];
 
-export function getEnabledNavModules(state) {
+export function canRoleAccessModule(mod, role = 'parent') {
+  if (!mod) return false;
+  if (role === 'child' && mod.parentOnly) return false;
+  return true;
+}
+
+export function getEnabledNavModules(state, role = 'parent') {
   const builtins = BUILTIN_MODULES.filter(
-    (m) => m.core || state.enabledModules?.[m.id] !== false
+    (m) => (m.core || state.enabledModules?.[m.id] !== false) && canRoleAccessModule(m, role)
   );
   const customs = (state.customModules || [])
-    .filter((m) => m.enabled !== false)
+    .filter((m) => m.enabled !== false && canRoleAccessModule(m, role))
     .map((m) => ({
       id: `custom:${m.id}`,
       customId: m.id,
@@ -190,6 +203,7 @@ export function getEnabledNavModules(state) {
       icon: m.icon || 'folder',
       accent: m.accent || 'brand',
       ownerHint: m.ownerHint || 'Keluarga',
+      parentOnly: Boolean(m.parentOnly),
       isCustom: true,
       core: false,
       bottomNav: false,
