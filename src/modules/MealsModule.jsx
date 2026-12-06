@@ -5,6 +5,7 @@ import {
   currentMonthISO,
   DAYS_OF_WEEK,
   formatDayName,
+  formatRupiah,
   todayDayKey,
   todayISO,
 } from '../core/format';
@@ -36,6 +37,7 @@ export function MealsModule() {
     activeMember,
     isChild,
     memberById,
+    setActiveRoute,
     addMealPlan,
     deleteMealPlan,
     addMealIdea,
@@ -44,6 +46,7 @@ export function MealsModule() {
     toggleMealHistoryFavorite,
     deleteMealHistory,
     sendIngredientsToShopping,
+    pullDayMealIngredientsToShopping,
   } = useFamily();
 
   const today = todayISO();
@@ -78,6 +81,9 @@ export function MealsModule() {
   const [hSource, setHSource] = useState('Masak Sendiri');
   const [hReqBy, setHReqBy] = useState(activeMember?.id || 'all');
   const [hIngredients, setHIngredients] = useState('');
+  const [hCost, setHCost] = useState('');
+  const [hPlace, setHPlace] = useState('');
+  const [hSyncShop, setHSyncShop] = useState(true);
   const [hNote, setHNote] = useState('');
   const [hFavorite, setHFavorite] = useState(false);
 
@@ -187,6 +193,9 @@ export function MealsModule() {
     setHSource('Masak Sendiri');
     setHReqBy(activeMember?.id || 'all');
     setHIngredients('');
+    setHCost('');
+    setHPlace('');
+    setHSyncShop(true);
     setHNote('');
     setHFavorite(false);
     setHistModalOpen(true);
@@ -218,6 +227,9 @@ export function MealsModule() {
       source: hSource,
       requestedBy: hReqBy,
       ingredients: hIngredients,
+      cost: !isChild ? Number(hCost) || 0 : 0,
+      place: hPlace,
+      syncToShopping: !isChild && hSyncShop,
       note: hNote,
       favorite: hFavorite,
     });
@@ -331,28 +343,42 @@ export function MealsModule() {
       {/* TAB 1: JADWAL MENU */}
       {tab === 'plan' && (
         <>
-          <div className="chip-row" role="tablist" aria-label="Pilih hari menu">
-            <button
-              type="button"
-              className={`chip ${selectedDay === 'all' ? 'is-active' : ''}`}
-              onClick={() => setSelectedDay('all')}
-            >
-              Semua Hari
-            </button>
-            {DAYS_OF_WEEK.map((d) => {
-              const count = mealPlans.filter((m) => m.dayOfWeek === d.key).length;
-              return (
-                <button
-                  key={d.key}
-                  type="button"
-                  className={`chip ${selectedDay === d.key ? 'is-active' : ''}`}
-                  onClick={() => setSelectedDay(d.key)}
-                >
-                  <span>{d.key === todayKey ? `${d.key} (Hari ini)` : d.key}</span>
-                  {count > 0 && <span style={{ opacity: 0.72 }}>({count})</span>}
-                </button>
-              );
-            })}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div className="chip-row" role="tablist" aria-label="Pilih hari menu">
+              <button
+                type="button"
+                className={`chip ${selectedDay === 'all' ? 'is-active' : ''}`}
+                onClick={() => setSelectedDay('all')}
+              >
+                Semua Hari
+              </button>
+              {DAYS_OF_WEEK.map((d) => {
+                const count = mealPlans.filter((m) => m.dayOfWeek === d.key).length;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    className={`chip ${selectedDay === d.key ? 'is-active' : ''}`}
+                    onClick={() => setSelectedDay(d.key)}
+                  >
+                    <span>{d.key === todayKey ? `${d.key} (Hari ini)` : d.key}</span>
+                    {count > 0 && <span style={{ opacity: 0.72 }}>({count})</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {visiblePlans.some((m) => m.ingredients) && (
+              <button
+                id="btn-send-day-ingredients"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => pullDayMealIngredientsToShopping(selectedDay)}
+              >
+                <Icon name="cart" size={14} />
+                Kirim Semua Bahan {selectedDay === 'all' ? 'Minggu Ini' : selectedDay} ke Belanja
+              </button>
+            )}
           </div>
 
           <section className="card">
@@ -527,6 +553,18 @@ export function MealsModule() {
                               <span className={`badge ${badgeCls}`}>{entry.mealTime}</span>
                               <span className="badge badge-neutral">{entry.source || 'Masak Sendiri'}</span>
                               {entry.favorite && <span className="badge badge-rose">♥ Favorit</span>}
+                              {!isChild && entry.linkedShoppingLogId && (
+                                <button
+                                  type="button"
+                                  className="badge badge-brand"
+                                  onClick={() => setActiveRoute('shopping')}
+                                  style={{ cursor: 'pointer' }}
+                                  title="Tercatat juga di Riwayat Belanja"
+                                >
+                                  <Icon name="cart" size={12} />
+                                  Terhubung Belanja
+                                </button>
+                              )}
                               <span className="row-title">{entry.name}</span>
                             </div>
 
@@ -546,6 +584,12 @@ export function MealsModule() {
                                   ? `Favorit/Request ${requester.avatar} ${requester.name}`
                                   : '👨‍👩‍👧‍👦 Menu keluarga'}
                               </span>
+                              {entry.place && <span>• {entry.place}</span>}
+                              {!isChild && Number(entry.cost) > 0 && (
+                                <span className="num" style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                  • {formatRupiah(entry.cost)}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -559,6 +603,17 @@ export function MealsModule() {
                             >
                               <Icon name="heart" size={16} />
                             </button>
+                            {entry.ingredients && (
+                              <button
+                                type="button"
+                                className="btn btn-soft btn-sm"
+                                onClick={() => sendIngredientsToShopping(entry.ingredients, entry.name)}
+                                title="Masukkan bahan menu ini ke Checklist Belanja"
+                              >
+                                <Icon name="cart" size={14} />
+                                Belanja Bahan
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
@@ -644,7 +699,17 @@ export function MealsModule() {
                       </div>
                     </div>
 
-                    <div className="row-end" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <div className="row-end" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {idea.ingredients && (
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm"
+                          onClick={() => sendIngredientsToShopping(idea.ingredients, idea.name)}
+                        >
+                          <Icon name="cart" size={14} />
+                          Masuk Belanja
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -766,12 +831,12 @@ export function MealsModule() {
       {/* Modal Catat Riwayat Menu Langsung */}
       <Modal
         open={histModalOpen}
-        title="Catat Riwayat Menu Makanan"
+        title="Catat Riwayat & Belanja Makanan"
         onClose={() => setHistModalOpen(false)}
       >
         <form className="form-stack" onSubmit={handleSaveHistory}>
           <div className="field">
-            <label htmlFor="mhist-name">Menu yang dimakan / dimasak</label>
+            <label htmlFor="mhist-name">Menu yang dimakan / dibeli</label>
             <input
               id="mhist-name"
               className="input"
@@ -840,6 +905,46 @@ export function MealsModule() {
               </select>
             </div>
           </div>
+
+          {!isChild && (
+            <>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="mhist-cost">Biaya / Belanja makanan (Rp, opsional)</label>
+                  <input
+                    id="mhist-cost"
+                    type="number"
+                    min="0"
+                    className="input num"
+                    placeholder="Contoh: 120000"
+                    value={hCost}
+                    onChange={(e) => setHCost(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="mhist-place">Tempat / Resto / Warung (opsional)</label>
+                  <input
+                    id="mhist-place"
+                    className="input"
+                    placeholder="GoFood / RM Padang / Pasar..."
+                    value={hPlace}
+                    onChange={(e) => setHPlace(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {Number(hCost) > 0 && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={hSyncShop}
+                    onChange={(e) => setHSyncShop(e.target.checked)}
+                  />
+                  Otomatis catat ke Riwayat Belanja & Pengeluaran Bulanan
+                </label>
+              )}
+            </>
+          )}
 
           <div className="field">
             <label htmlFor="mhist-ing">Bahan utama (opsional, pisahkan koma)</label>

@@ -1,24 +1,29 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/Modal';
-import { currentMonthISO, formatDate, formatRupiah, todayISO } from '../core/format';
+import { currentMonthISO, formatDate, formatRupiah, todayDayKey, todayISO } from '../core/format';
 import { useFamily } from '../core/store';
 
 const SHOP_CATEGORIES = ['Dapur', 'Sayur & Buah', 'Minuman', 'Rumah Tangga', 'Anak', 'Lainnya'];
+const MEAL_TIMES = ['Sarapan', 'Bekal Sekolah', 'Makan Siang', 'Makan Malam', 'Camilan'];
 
 export function ShoppingModule() {
   const {
     state,
     isChild,
     memberById,
+    setActiveRoute,
     addChecklistItem,
     toggleChecklistItem,
     deleteChecklistItem,
     addShoppingLog,
     deleteShoppingLog,
+    pullDayMealIngredientsToShopping,
   } = useFamily();
 
+  const todayKey = todayDayKey();
   const [tab, setTab] = useState('checklist');
+  const [historyFilter, setHistoryFilter] = useState('all');
   const [name, setName] = useState('');
   const [qty, setQty] = useState('1');
   const [category, setCategory] = useState('Dapur');
@@ -32,6 +37,8 @@ export function ShoppingModule() {
   const [logCategory, setLogCategory] = useState('Belanja Mingguan');
   const [itemsSummary, setItemsSummary] = useState('');
   const [total, setTotal] = useState('');
+  const [syncToMealHistory, setSyncToMealHistory] = useState(false);
+  const [mealTime, setMealTime] = useState('Makan Siang');
 
   const pendingItems = useMemo(
     () => state.shoppingChecklist.filter((c) => !c.checked),
@@ -44,9 +51,24 @@ export function ShoppingModule() {
   const estPendingTotal = pendingItems.reduce((s, c) => s + (Number(c.estPrice) || 0), 0);
 
   const monthIso = currentMonthISO();
-  const thisMonthTotal = state.shoppingLogs
-    .filter((l) => (l.date || '').startsWith(monthIso))
+  const thisMonthLogs = state.shoppingLogs.filter((l) => (l.date || '').startsWith(monthIso));
+  const thisMonthTotal = thisMonthLogs.reduce((s, l) => s + (Number(l.total) || 0), 0);
+  const thisMonthFoodTotal = thisMonthLogs
+    .filter((l) => l.category === 'Belanja Makanan')
     .reduce((s, l) => s + (Number(l.total) || 0), 0);
+
+  const todayMealsWithIngredients = useMemo(
+    () => (state.mealPlans || []).filter((m) => m.dayOfWeek === todayKey && m.ingredients),
+    [state.mealPlans, todayKey]
+  );
+
+  const visibleShoppingLogs = useMemo(() => {
+    return state.shoppingLogs.filter((log) => {
+      if (historyFilter === 'food') return log.category === 'Belanja Makanan';
+      if (historyFilter === 'groceries') return log.category !== 'Belanja Makanan';
+      return true;
+    });
+  }, [state.shoppingLogs, historyFilter]);
 
   function handleQuickAddItem(e) {
     e.preventDefault();
@@ -70,18 +92,29 @@ export function ShoppingModule() {
     setLogCategory('Belanja Mingguan');
     setItemsSummary(summary);
     setTotal(estSum > 0 ? String(estSum) : '');
+    setSyncToMealHistory(false);
+    setMealTime('Makan Siang');
     setClearCheckedOnSave(true);
     setLogModalOpen(true);
   }
 
-  function openDirectLog() {
+  function openDirectLog(defaultCategory = 'Belanja Mingguan') {
     setStore('');
     setLogDate(todayISO());
-    setLogCategory('Belanja Mingguan');
+    setLogCategory(defaultCategory);
     setItemsSummary('');
     setTotal('');
+    setSyncToMealHistory(defaultCategory === 'Belanja Makanan');
+    setMealTime('Makan Siang');
     setClearCheckedOnSave(false);
     setLogModalOpen(true);
+  }
+
+  function handleCategoryChange(nextCat) {
+    setLogCategory(nextCat);
+    if (nextCat === 'Belanja Makanan') {
+      setSyncToMealHistory(true);
+    }
   }
 
   function handleSaveLog(e) {
@@ -90,10 +123,13 @@ export function ShoppingModule() {
     addShoppingLog(
       {
         date: logDate,
-        store: store || 'Belanja Harian',
+        store: store || (logCategory === 'Belanja Makanan' ? 'Belanja Makanan' : 'Belanja Harian'),
         category: logCategory,
         itemsSummary,
         total: Number(total) || 0,
+        syncToMealHistory,
+        mealTime,
+        mealName: itemsSummary || store,
       },
       clearCheckedOnSave
     );
@@ -112,14 +148,30 @@ export function ShoppingModule() {
           <p className="page-desc">
             {isChild
               ? 'Tulis barang yang kamu butuhkan supaya Ibu & Ayah tidak lupa saat belanja.'
-              : 'Siapa saja bisa titip barang ke checklist, lalu Ibu tinggal centang dan catat langsung ke riwayat belanja.'}
+              : 'Terhubung langsung dengan Menu Makanan: tarik bahan masakan ke checklist, atau catat belanja makanan langsung ke Riwayat Menu.'}
           </p>
         </div>
         {!isChild && (
-          <button id="btn-add-shop-log" type="button" className="btn btn-primary" onClick={openDirectLog}>
-            <Icon name="plus" size={16} />
-            Catat Belanja
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <button
+              id="btn-add-food-shop"
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => openDirectLog('Belanja Makanan')}
+            >
+              <Icon name="utensils" size={15} />
+              Belanja Makanan
+            </button>
+            <button
+              id="btn-add-shop-log"
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openDirectLog('Belanja Mingguan')}
+            >
+              <Icon name="plus" size={16} />
+              Catat Belanja
+            </button>
+          </div>
         )}
       </div>
 
@@ -132,14 +184,14 @@ export function ShoppingModule() {
             <span className="stat-hint">Estimasi {formatRupiah(estPendingTotal)}</span>
           </div>
           <div className="stat-card">
-            <span className="stat-label">Sudah Dicentang</span>
-            <span className="stat-value num">{checkedItems.length} barang</span>
-            <span className="stat-hint">Siap dipindah ke riwayat belanja</span>
+            <span className="stat-label">Belanja Makanan Bulan Ini</span>
+            <span className="stat-value num">{formatRupiah(thisMonthFoodTotal)}</span>
+            <span className="stat-hint">Terhubung dengan Riwayat Menu</span>
           </div>
           <div className="stat-card">
             <span className="stat-label">Total Belanja Bulan Ini</span>
             <span className="stat-value num">{formatRupiah(thisMonthTotal)}</span>
-            <span className="stat-hint">{state.shoppingLogs.length} struk tercatat</span>
+            <span className="stat-hint">{thisMonthLogs.length} struk bulan ini</span>
           </div>
         </div>
       )}
@@ -148,6 +200,7 @@ export function ShoppingModule() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div className="tabs" role="tablist">
             <button
+              id="tab-shop-checklist"
               type="button"
               className={`tab-btn ${activeTab === 'checklist' ? 'is-active' : ''}`}
               onClick={() => setTab('checklist')}
@@ -155,6 +208,7 @@ export function ShoppingModule() {
               Checklist Bersama ({pendingItems.length})
             </button>
             <button
+              id="tab-shop-history"
               type="button"
               className={`tab-btn ${activeTab === 'history' ? 'is-active' : ''}`}
               onClick={() => setTab('history')}
@@ -163,17 +217,30 @@ export function ShoppingModule() {
             </button>
           </div>
 
-          {activeTab === 'checklist' && checkedItems.length > 0 && (
-            <button
-              id="btn-checkout-checked"
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={openCheckoutFromChecked}
-            >
-              <Icon name="check" size={15} />
-              Selesai Belanja ({checkedItems.length}) → Catat Pengeluaran
-            </button>
-          )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {activeTab === 'checklist' && todayMealsWithIngredients.length > 0 && (
+              <button
+                id="btn-pull-today-meals"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => pullDayMealIngredientsToShopping(todayKey)}
+              >
+                <Icon name="utensils" size={14} />
+                Tarik Bahan Menu Hari Ini ({todayKey})
+              </button>
+            )}
+            {activeTab === 'checklist' && checkedItems.length > 0 && (
+              <button
+                id="btn-checkout-checked"
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openCheckoutFromChecked}
+              >
+                <Icon name="check" size={15} />
+                Selesai Belanja ({checkedItems.length}) → Catat Pengeluaran
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -235,7 +302,7 @@ export function ShoppingModule() {
               <div className="empty-state">
                 <div className="empty-state-title">Daftar belanja masih kosong</div>
                 <p className="empty-state-desc">
-                  Tambahkan kebutuhan dapur atau titipan anak di kolom atas supaya tidak lupa saat ke pasar atau minimarket.
+                  Tambahkan kebutuhan dapur, titipan anak, atau tarik bahan langsung dari Menu Makanan hari ini.
                 </p>
               </div>
             ) : (
@@ -256,6 +323,12 @@ export function ShoppingModule() {
                         <div className="row-title">{item.name}</div>
                         <div className="row-meta">
                           <span className="badge badge-rose">{item.category}</span>
+                          {item.forMeal && (
+                            <span className="badge badge-brand">
+                              <Icon name="utensils" size={11} />
+                              Menu: {item.forMeal}
+                            </span>
+                          )}
                           {item.qty && <span>Jumlah: {item.qty}</span>}
                           {requester && (
                             <span>
@@ -290,15 +363,46 @@ export function ShoppingModule() {
 
       {activeTab === 'history' && (
         <section className="card">
-          {state.shoppingLogs.length === 0 ? (
+          <div className="card-header" style={{ flexWrap: 'wrap' }}>
+            <div>
+              <h2 className="card-title">Riwayat Belanja & Belanja Makanan</h2>
+              <p className="card-subtitle">Semua struk belanja dapur, rumah tangga, maupun makanan jadi</p>
+            </div>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip ${historyFilter === 'all' ? 'is-active' : ''}`}
+                onClick={() => setHistoryFilter('all')}
+              >
+                Semua ({state.shoppingLogs.length})
+              </button>
+              <button
+                type="button"
+                className={`chip ${historyFilter === 'food' ? 'is-active' : ''}`}
+                onClick={() => setHistoryFilter('food')}
+              >
+                Belanja Makanan
+              </button>
+              <button
+                type="button"
+                className={`chip ${historyFilter === 'groceries' ? 'is-active' : ''}`}
+                onClick={() => setHistoryFilter('groceries')}
+              >
+                Dapur & Rumah
+              </button>
+            </div>
+          </div>
+
+          {visibleShoppingLogs.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-state-title">Belum ada riwayat belanja</div>
-              <p className="empty-state-desc">Catat setiap belanjaan supaya pengeluaran bulanan otomatis terekap.</p>
+              <div className="empty-state-title">Belum ada riwayat belanja di kategori ini</div>
+              <p className="empty-state-desc">Catat setiap belanjaan atau belanja makanan supaya pengeluaran bulanan otomatis terekap.</p>
             </div>
           ) : (
             <div className="item-list">
-              {state.shoppingLogs.map((log) => {
+              {visibleShoppingLogs.map((log) => {
                 const buyer = memberById(log.buyerId);
+                const isFood = log.category === 'Belanja Makanan';
                 return (
                   <article key={log.id} className="list-row">
                     <div className="row-main">
@@ -309,7 +413,21 @@ export function ShoppingModule() {
                         </p>
                       )}
                       <div className="row-meta">
-                        <span className="badge badge-rose">{log.category}</span>
+                        <span className={`badge ${isFood ? 'badge-brand' : 'badge-rose'}`}>
+                          {log.category}
+                        </span>
+                        {log.linkedMealHistoryId && (
+                          <button
+                            type="button"
+                            className="badge badge-amber"
+                            onClick={() => setActiveRoute('meals')}
+                            style={{ cursor: 'pointer' }}
+                            title="Buka di Menu Makanan"
+                          >
+                            <Icon name="utensils" size={11} />
+                            Terhubung Menu Makanan
+                          </button>
+                        )}
                         <span className="num">{formatDate(log.date)}</span>
                         {buyer && <span>• Oleh {buyer.avatar} {buyer.name}</span>}
                       </div>
@@ -335,17 +453,29 @@ export function ShoppingModule() {
 
       <Modal
         open={logModalOpen}
-        title={clearCheckedOnSave ? 'Selesaikan Belanja dari Checklist' : 'Catat Belanjaan Baru'}
+        title={
+          clearCheckedOnSave
+            ? 'Selesaikan Belanja dari Checklist'
+            : logCategory === 'Belanja Makanan'
+            ? 'Catat Belanja Makanan'
+            : 'Catat Belanjaan Baru'
+        }
         onClose={() => setLogModalOpen(false)}
       >
         <form className="form-stack" onSubmit={handleSaveLog}>
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="shop-log-store">Tempat belanja</label>
+              <label htmlFor="shop-log-store">
+                {logCategory === 'Belanja Makanan' ? 'Tempat / Resto / Aplikasi' : 'Tempat belanja'}
+              </label>
               <input
                 id="shop-log-store"
                 className="input"
-                placeholder="Pasar, Superindo, Indomaret, Online..."
+                placeholder={
+                  logCategory === 'Belanja Makanan'
+                    ? 'RM Padang, GoFood, Warung Sate...'
+                    : 'Pasar, Superindo, Indomaret, Online...'
+                }
                 value={store}
                 onChange={(e) => setStore(e.target.value)}
                 required
@@ -371,9 +501,10 @@ export function ShoppingModule() {
                 id="shop-log-cat"
                 className="select"
                 value={logCategory}
-                onChange={(e) => setLogCategory(e.target.value)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
               >
                 <option>Belanja Mingguan</option>
+                <option>Belanja Makanan</option>
                 <option>Belanja Harian</option>
                 <option>Kebutuhan Rumah</option>
                 <option>Belanja Online</option>
@@ -396,15 +527,47 @@ export function ShoppingModule() {
           </div>
 
           <div className="field">
-            <label htmlFor="shop-log-items">Rincian barang</label>
+            <label htmlFor="shop-log-items">
+              {logCategory === 'Belanja Makanan' ? 'Menu makanan yang dibeli' : 'Rincian barang'}
+            </label>
             <textarea
               id="shop-log-items"
               className="textarea"
-              placeholder="Beras 5kg, telur, sayur, buah..."
+              placeholder={
+                logCategory === 'Belanja Makanan'
+                  ? 'Contoh: Nasi padang rendang 4 porsi & es teh'
+                  : 'Beras 5kg, telur, sayur, buah...'
+              }
               value={itemsSummary}
               onChange={(e) => setItemsSummary(e.target.value)}
             />
           </div>
+
+          <label className="checkbox-row">
+            <input
+              id="shop-sync-meal"
+              type="checkbox"
+              checked={syncToMealHistory}
+              onChange={(e) => setSyncToMealHistory(e.target.checked)}
+            />
+            Sekalian catat ke Riwayat Menu Makanan
+          </label>
+
+          {syncToMealHistory && (
+            <div className="field">
+              <label htmlFor="shop-meal-time">Waktu makan (untuk Riwayat Menu)</label>
+              <select
+                id="shop-meal-time"
+                className="select"
+                value={mealTime}
+                onChange={(e) => setMealTime(e.target.value)}
+              >
+                {MEAL_TIMES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <button type="submit" className="btn btn-primary">
             Simpan ke Riwayat Belanja

@@ -573,23 +573,54 @@ export function FamilyProvider({ children }) {
   }, [updateState]);
 
   const addShoppingLog = useCallback((log, clearChecked = false) => {
+    const shopId = uid('shop');
+    const shouldLinkMeal = Boolean(log.syncToMealHistory);
+    const mealHistId = shouldLinkMeal ? uid('mhist') : '';
+
     const entry = {
-      id: uid('shop'),
+      id: shopId,
       date: log.date || todayISO(),
       store: (log.store || 'Belanja Harian').trim(),
       category: log.category || 'Belanja Harian',
       itemsSummary: (log.itemsSummary || '').trim(),
       total: Number(log.total) || 0,
       buyerId: log.buyerId || activeMember?.id || 'ibu',
+      linkedMealHistoryId: mealHistId || undefined,
     };
+
+    const linkedMealEntry = shouldLinkMeal
+      ? {
+          id: mealHistId,
+          date: entry.date,
+          mealTime: log.mealTime || 'Makan Siang',
+          name: (log.mealName || log.itemsSummary || log.store || 'Belanja Makanan').trim(),
+          source: log.mealSource || 'Beli / Pesan Online',
+          requestedBy: activeMember?.id || 'all',
+          ingredients: '',
+          note: entry.store ? `Dari ${entry.store}` : '',
+          cost: entry.total,
+          place: entry.store,
+          favorite: false,
+          createdBy: activeMember?.id || 'ibu',
+          linkedShoppingLogId: shopId,
+        }
+      : null;
+
     updateState((prev) => ({
       ...prev,
       shoppingLogs: [entry, ...prev.shoppingLogs],
       shoppingChecklist: clearChecked
         ? prev.shoppingChecklist.filter((c) => !c.checked)
         : prev.shoppingChecklist,
+      mealHistory: linkedMealEntry
+        ? [linkedMealEntry, ...(prev.mealHistory || [])]
+        : prev.mealHistory || [],
     }));
-    notify('Catatan belanja tersimpan');
+    notify(
+      linkedMealEntry
+        ? 'Belanja makanan tersimpan & masuk Riwayat Menu'
+        : 'Catatan belanja tersimpan'
+    );
   }, [activeMember, updateState, notify]);
 
   const deleteShoppingLog = useCallback((id) => {
@@ -721,8 +752,13 @@ export function FamilyProvider({ children }) {
   }, [updateState, notify]);
 
   const addMealHistory = useCallback((rec) => {
+    const histId = uid('mhist');
+    const costNum = Number(rec.cost) || 0;
+    const shouldSyncShop = costNum > 0 && rec.syncToShopping !== false;
+    const shopId = shouldSyncShop ? uid('shop') : '';
+
     const entry = {
-      id: uid('mhist'),
+      id: histId,
       date: rec.date || todayISO(),
       mealTime: rec.mealTime || 'Makan Siang',
       name: rec.name.trim(),
@@ -730,14 +766,38 @@ export function FamilyProvider({ children }) {
       requestedBy: rec.requestedBy || activeMember?.id || 'all',
       ingredients: (rec.ingredients || '').trim(),
       note: (rec.note || '').trim(),
+      cost: costNum,
+      place: (rec.place || '').trim(),
       favorite: Boolean(rec.favorite),
       createdBy: activeMember?.id || 'ibu',
+      linkedShoppingLogId: shopId || undefined,
     };
+
+    const linkedShopEntry = shouldSyncShop
+      ? {
+          id: shopId,
+          date: entry.date,
+          store: entry.place || entry.source || 'Belanja Makanan',
+          category: 'Belanja Makanan',
+          itemsSummary: `${entry.mealTime}: ${entry.name}${entry.note ? ` (${entry.note})` : ''}`,
+          total: costNum,
+          buyerId: activeMember?.id || 'ibu',
+          linkedMealHistoryId: histId,
+        }
+      : null;
+
     updateState((prev) => ({
       ...prev,
       mealHistory: [entry, ...(prev.mealHistory || [])],
+      shoppingLogs: linkedShopEntry
+        ? [linkedShopEntry, ...(prev.shoppingLogs || [])]
+        : prev.shoppingLogs || [],
     }));
-    notify(`"${entry.name}" tercatat ke Riwayat Menu`);
+    notify(
+      linkedShopEntry
+        ? `"${entry.name}" tercatat di Riwayat Menu & Belanja`
+        : `"${entry.name}" tercatat ke Riwayat Menu`
+    );
   }, [activeMember, updateState, notify]);
 
   const toggleMealHistoryFavorite = useCallback((id) => {
@@ -780,6 +840,7 @@ export function FamilyProvider({ children }) {
           category: 'Dapur',
           estPrice: 0,
           addedBy: activeMember?.id || 'ibu',
+          forMeal: mealName || '',
           checked: false,
         });
       }
@@ -795,6 +856,54 @@ export function FamilyProvider({ children }) {
       notify('Semua bahan sudah ada di Checklist Belanja');
     }
   }, [state.shoppingChecklist, activeMember, updateState, notify]);
+
+  const pullDayMealIngredientsToShopping = useCallback((dayKey) => {
+    const dayMeals = (state.mealPlans || []).filter(
+      (m) => (dayKey === 'all' || m.dayOfWeek === dayKey) && m.ingredients
+    );
+    if (dayMeals.length === 0) {
+      notify('Tidak ada daftar bahan pada menu tersebut');
+      return;
+    }
+
+    const existingNames = new Set(
+      (state.shoppingChecklist || [])
+        .filter((c) => !c.checked)
+        .map((c) => c.name.toLowerCase())
+    );
+    const newItems = [];
+    dayMeals.forEach((meal) => {
+      (meal.ingredients || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((p) => {
+          if (!existingNames.has(p.toLowerCase())) {
+            existingNames.add(p.toLowerCase());
+            newItems.push({
+              id: uid('chk'),
+              name: p,
+              qty: 'secukupnya',
+              category: 'Dapur',
+              estPrice: 0,
+              addedBy: activeMember?.id || 'ibu',
+              forMeal: meal.name,
+              checked: false,
+            });
+          }
+        });
+    });
+
+    if (newItems.length > 0) {
+      updateState((prev) => ({
+        ...prev,
+        shoppingChecklist: [...newItems, ...(prev.shoppingChecklist || [])],
+      }));
+      notify(`${newItems.length} bahan menu ${dayKey === 'all' ? 'minggu ini' : dayKey} masuk Checklist Belanja`);
+    } else {
+      notify('Semua bahan menu sudah ada di Checklist Belanja');
+    }
+  }, [state.mealPlans, state.shoppingChecklist, activeMember, updateState, notify]);
 
   // --- Modularity: Toggle Built-in & Create Custom Modules ---
   const toggleModuleEnabled = useCallback((moduleId) => {
@@ -1178,6 +1287,7 @@ export function FamilyProvider({ children }) {
       toggleMealHistoryFavorite,
       deleteMealHistory,
       sendIngredientsToShopping,
+      pullDayMealIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
       toggleCustomModuleEnabled,
@@ -1243,6 +1353,7 @@ export function FamilyProvider({ children }) {
       toggleMealHistoryFavorite,
       deleteMealHistory,
       sendIngredientsToShopping,
+      pullDayMealIngredientsToShopping,
       toggleModuleEnabled,
       createCustomModule,
       toggleCustomModuleEnabled,
