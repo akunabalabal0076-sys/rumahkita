@@ -8,6 +8,8 @@ export function AuthGate() {
     state,
     saasEnabled,
     saasFamily,
+    isSaasAdmin,
+    enterAdminMode,
     planStatus,
     cloudConfig,
     syncStatus,
@@ -288,13 +290,27 @@ export function AuthGate() {
                 </button>
               </form>
             )}
+
+            <div
+              style={{
+                borderTop: '1px solid var(--border-soft)',
+                paddingTop: 12,
+                display: 'flex',
+                justifyContent: 'center',
+              }}
+            >
+              <button type="button" className="btn btn-ghost btn-sm" onClick={enterAdminMode}>
+                <Icon name="shield" size={14} />
+                Masuk Admin Panel
+              </button>
+            </div>
           </>
         )}
 
         {/* STEP 2: Profile Picker + 4-digit PIN (SaaS family loaded OR Local mode) */}
         {!needsSaasAccount && (
           <>
-            <div className="auth-status-row">
+            <div className="auth-status-row" style={{ flexWrap: 'wrap', gap: 8 }}>
               {saasEnabled && saasFamily ? (
                 <span className={`badge ${planStatus.isActive ? 'badge-success' : 'badge-danger'}`}>
                   <Icon name="shield" size={13} />
@@ -311,6 +327,13 @@ export function AuthGate() {
                   <Icon name="lock" size={13} />
                   Mode Lokal (Perangkat ini)
                 </span>
+              )}
+
+              {saasEnabled && isSaasAdmin && (
+                <button type="button" className="btn btn-soft btn-sm" onClick={enterAdminMode}>
+                  <Icon name="shield" size={13} />
+                  Admin Panel
+                </button>
               )}
 
               {saasEnabled && saasFamily ? (

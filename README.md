@@ -26,11 +26,16 @@
    - `VITE_SUPABASE_URL` — Project URL Supabase
    - `VITE_SUPABASE_ANON_KEY` — Publishable / Anon Public Key Supabase
    - `VITE_ADMIN_WHATSAPP` — Nomor WhatsApp kamu (format `628...`) untuk tombol beli voucher
-4. Redeploy Vercel! Untuk membuat kode voucher saat ada pembeli lewat WhatsApp, jalankan di Supabase SQL Editor:
+4. Daftarkan email Admin pertama di Supabase SQL Editor:
    ```sql
-   insert into public.voucher_codes (code, plan, duration_days, note)
-   values ('RK-PRO-THN-001', 'pro', 365, 'Pembeli WA - Keluarga Budi');
+   insert into public.admin_users (email, note)
+   values ('admin@email-anda.com', 'Owner / Super Admin')
+   on conflict (email) do nothing;
    ```
+5. Redeploy Vercel! Buka **`https://domain-anda.vercel.app/#admin`** (atau klik **Masuk Admin Panel**) untuk:
+   - Generate kode voucher Pro (satuan/batch) + salin pesan WhatsApp siap kirim ke pembeli.
+   - Pantau seluruh keluarga terdaftar, perpanjang/ubah paket, putar kode undangan, atau hapus akun uji coba.
+   - Pantau akun pengguna (`auth.users`) dan kelola daftar email admin tambahan.
 
 ## Arsitektur Modular (Siap Berkembang)
 

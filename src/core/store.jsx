@@ -13,6 +13,12 @@ import {
 } from './cloudSync';
 import { currentMonthISO, daysUntil, todayISO, uid } from './format';
 import {
+  checkIsSaasAdmin,
+  isAdminUrlActive,
+  setAdminUrlHash,
+  signInAdminEmail,
+} from './adminClient';
+import {
   clearSaasInviteParam,
   computePlanStatus,
   fetchMyFamily,
@@ -90,6 +96,8 @@ export function FamilyProvider({ children }) {
   const [saasReady, setSaasReady] = useState(!saasEnabled);
   const [saasSession, setSaasSession] = useState(null);
   const [saasFamily, setSaasFamily] = useState(null);
+  const [isSaasAdmin, setIsSaasAdmin] = useState(false);
+  const [adminMode, setAdminMode] = useState(() => isAdminUrlActive());
   const [syncStatus, setSyncStatus] = useState(() =>
     saasEnabled ? 'connecting' : loadCloudConfig() ? 'connecting' : 'local'
   );
@@ -115,6 +123,12 @@ export function FamilyProvider({ children }) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  useEffect(() => {
+    const onHashChange = () => setAdminMode(isAdminUrlActive());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   // Bootstrap Multi-Tenant SaaS Auth + ?invite=RK-XXXX auto-join
   useEffect(() => {
     if (!saasEnabled) return;
@@ -132,6 +146,9 @@ export function FamilyProvider({ children }) {
           setDeviceSession(null);
           setSaasSession(session);
           setSaasFamily(family);
+          const adminOk = await checkIsSaasAdmin();
+          if (cancelled) return;
+          setIsSaasAdmin(adminOk);
           if (family?.data) {
             skipNextPushRef.current = true;
             setState(normalizeState(family.data));
@@ -147,8 +164,9 @@ export function FamilyProvider({ children }) {
         if (cancelled) return;
         setSaasSession(session);
         if (session) {
-          const fam = await fetchMyFamily();
+          const [fam, adminOk] = await Promise.all([fetchMyFamily(), checkIsSaasAdmin()]);
           if (cancelled) return;
+          setIsSaasAdmin(adminOk);
           if (fam) {
             setSaasFamily(fam);
             if (fam.data) {
@@ -161,6 +179,7 @@ export function FamilyProvider({ children }) {
             setSyncStatus('local');
           }
         } else {
+          setIsSaasAdmin(false);
           setSyncStatus('local');
         }
       } catch (err) {
@@ -501,6 +520,8 @@ export function FamilyProvider({ children }) {
         });
         setSaasSession(session);
         setSaasFamily(family);
+        const adminOk = await checkIsSaasAdmin();
+        setIsSaasAdmin(adminOk);
         skipNextPushRef.current = true;
         setState(normalizeState(family.data));
         setLastSyncedAt(family.updated_at || new Date().toISOString());
@@ -519,7 +540,16 @@ export function FamilyProvider({ children }) {
       try {
         setSyncError('');
         const { session, family } = await signInFamilyEmail({ email, password });
+        const adminOk = await checkIsSaasAdmin();
+        setIsSaasAdmin(adminOk);
         if (!family) {
+          if (adminOk) {
+            setSaasSession(session);
+            setAdminMode(true);
+            setAdminUrlHash(true);
+            notify('Masuk sebagai Admin RumahKita');
+            return { ok: true, isAdmin: true };
+          }
           return {
             ok: false,
             error: 'Akun ini belum memiliki ruang keluarga. Silakan daftar keluarga baru atau gabung dengan kode undangan.',
@@ -540,6 +570,44 @@ export function FamilyProvider({ children }) {
     [notify]
   );
 
+  const loginSaasAdmin = useCallback(
+    async ({ email, password }) => {
+      try {
+        setSyncError('');
+        const { session } = await signInAdminEmail({ email, password });
+        setSaasSession(session);
+        setIsSaasAdmin(true);
+        const fam = await fetchMyFamily().catch(() => null);
+        if (fam) {
+          setSaasFamily(fam);
+          if (fam.data) {
+            skipNextPushRef.current = true;
+            setState(normalizeState(fam.data));
+          }
+          setLastSyncedAt(fam.updated_at || new Date().toISOString());
+          setSyncStatus('synced');
+        }
+        setAdminMode(true);
+        setAdminUrlHash(true);
+        notify('Berhasil masuk ke Admin Panel');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Gagal masuk Admin Panel.' };
+      }
+    },
+    [notify]
+  );
+
+  const enterAdminMode = useCallback(() => {
+    setAdminMode(true);
+    setAdminUrlHash(true);
+  }, []);
+
+  const exitAdminMode = useCallback(() => {
+    setAdminMode(false);
+    setAdminUrlHash(false);
+  }, []);
+
   const joinSaasByInvite = useCallback(
     async (inviteCode) => {
       try {
@@ -547,6 +615,8 @@ export function FamilyProvider({ children }) {
         const { session, family } = await joinFamilyWithInviteCode(inviteCode);
         setSaasSession(session);
         setSaasFamily(family);
+        const adminOk = await checkIsSaasAdmin();
+        setIsSaasAdmin(adminOk);
         skipNextPushRef.current = true;
         setState(normalizeState(family.data));
         setLastSyncedAt(family.updated_at || new Date().toISOString());
@@ -602,9 +672,10 @@ export function FamilyProvider({ children }) {
     setDeviceSession(null);
     setSaasSession(null);
     setSaasFamily(null);
+    setIsSaasAdmin(false);
     setSyncStatus('local');
     setActiveRoute('home');
-    notify('Keluar dari akun keluarga');
+    notify('Keluar dari akun');
   }, [notify]);
 
   const syncNow = useCallback(async () => {
@@ -1553,6 +1624,8 @@ export function FamilyProvider({ children }) {
       saasReady,
       saasSession,
       saasFamily,
+      isSaasAdmin,
+      adminMode,
       planStatus,
       adminWhatsApp: saasEnv.adminWhatsApp,
       cloudConfig,
@@ -1569,6 +1642,9 @@ export function FamilyProvider({ children }) {
       setActiveMember,
       registerSaasFamily,
       loginSaasEmail,
+      loginSaasAdmin,
+      enterAdminMode,
+      exitAdminMode,
       joinSaasByInvite,
       rotateInviteCode,
       redeemVoucher,
@@ -1632,6 +1708,8 @@ export function FamilyProvider({ children }) {
       saasReady,
       saasSession,
       saasFamily,
+      isSaasAdmin,
+      adminMode,
       planStatus,
       saasEnv.adminWhatsApp,
       cloudConfig,
@@ -1648,6 +1726,9 @@ export function FamilyProvider({ children }) {
       setActiveMember,
       registerSaasFamily,
       loginSaasEmail,
+      loginSaasAdmin,
+      enterAdminMode,
+      exitAdminMode,
       joinSaasByInvite,
       rotateInviteCode,
       redeemVoucher,

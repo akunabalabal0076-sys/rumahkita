@@ -6,6 +6,7 @@ import { ProfileBar } from './components/ProfileBar';
 import { QuickAddModal } from './components/QuickAddModal';
 import { getAccent, getEnabledNavModules } from './core/registry';
 import { FamilyProvider, useFamily } from './core/store';
+import { AdminModule } from './modules/AdminModule';
 import { AllowanceModule } from './modules/AllowanceModule';
 import { BoardModule } from './modules/BoardModule';
 import { CustomModuleView } from './modules/CustomModuleView';
@@ -28,6 +29,9 @@ function RumahKitaShell() {
     saasEnabled,
     saasReady,
     saasFamily,
+    isSaasAdmin,
+    adminMode,
+    enterAdminMode,
     planStatus,
     adminWhatsApp,
     redeemVoucher,
@@ -45,12 +49,16 @@ function RumahKitaShell() {
   const activeNav = navModules.find((m) => m.id === activeRoute) || navModules[0];
 
   useEffect(() => {
+    if (adminMode) {
+      document.title = 'Admin Panel — RumahKita';
+      return;
+    }
     if (!isAuthenticated) {
       document.title = 'Masuk — RumahKita';
       return;
     }
     document.title = activeNav ? `${activeNav.name} — RumahKita` : 'RumahKita — Hub Keluarga';
-  }, [activeNav, isAuthenticated]);
+  }, [activeNav, isAuthenticated, adminMode]);
 
   if (saasEnabled && !saasReady) {
     return (
@@ -63,6 +71,19 @@ function RumahKitaShell() {
           <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>Menghubungkan ke cloud RumahKita</p>
         </div>
       </div>
+    );
+  }
+
+  if (adminMode) {
+    return (
+      <>
+        <AdminModule />
+        {toast && (
+          <div key={toast.id} className="toast" role="status" aria-live="polite">
+            {toast.message}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -144,6 +165,13 @@ function RumahKitaShell() {
             >
               Pesan Kode Voucher via WhatsApp
             </a>
+          )}
+
+          {isSaasAdmin && (
+            <button type="button" className="btn btn-soft btn-sm" onClick={enterAdminMode}>
+              <Icon name="shield" size={15} />
+              Buka Admin Panel
+            </button>
           )}
 
           <button type="button" className="btn btn-ghost btn-sm" onClick={logoutSaasAccount}>
@@ -283,6 +311,17 @@ function RumahKitaShell() {
 
         {!isChild && (
           <div className="sidebar-footer">
+            {isSaasAdmin && (
+              <button
+                id="nav-admin"
+                type="button"
+                className="nav-item"
+                onClick={enterAdminMode}
+              >
+                <Icon name="shield" size={18} />
+                <span>Admin Panel</span>
+              </button>
+            )}
             <button
               id="nav-settings"
               type="button"
@@ -376,6 +415,27 @@ function RumahKitaShell() {
               </button>
             );
           })}
+          {isSaasAdmin && !isChild && (
+            <button
+              type="button"
+              className="quick-btn"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                enterAdminMode();
+              }}
+            >
+              <span
+                className="quick-icon"
+                style={{ background: 'var(--brand-tint)', color: 'var(--brand)' }}
+              >
+                <Icon name="shield" size={18} />
+              </span>
+              <div>
+                <div className="quick-label">Admin Panel</div>
+                <div className="quick-sub">Voucher & Pelanggan</div>
+              </div>
+            </button>
+          )}
         </div>
       </Modal>
 
