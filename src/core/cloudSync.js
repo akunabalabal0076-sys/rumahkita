@@ -46,25 +46,39 @@ export function normalizeRoomCode(code) {
 
 export function getEnvSupabaseDefaults() {
   return {
-    url: (import.meta.env.VITE_SUPABASE_URL || '').trim(),
+    url: (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, ''),
     anonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim(),
+    roomCode: normalizeRoomCode(import.meta.env.VITE_FAMILY_ROOM_CODE || 'KELUARGA-KITA'),
   };
 }
 
 export function loadCloudConfig() {
   try {
     const raw = window.localStorage.getItem(CLOUD_CONFIG_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed?.url || !parsed?.anonKey || !parsed?.roomCode) return null;
-    return {
-      url: parsed.url.trim(),
-      anonKey: parsed.anonKey.trim(),
-      roomCode: normalizeRoomCode(parsed.roomCode),
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.url && parsed?.anonKey && parsed?.roomCode) {
+        return {
+          url: parsed.url.trim().replace(/\/+$/, ''),
+          anonKey: parsed.anonKey.trim(),
+          roomCode: normalizeRoomCode(parsed.roomCode),
+        };
+      }
+    }
   } catch {
-    return null;
+    // ignore storage errors and fall through to env defaults
   }
+
+  const env = getEnvSupabaseDefaults();
+  if (env.url && env.anonKey && env.roomCode) {
+    return {
+      url: env.url,
+      anonKey: env.anonKey,
+      roomCode: env.roomCode,
+      fromEnv: true,
+    };
+  }
+  return null;
 }
 
 export function saveCloudConfig(config) {

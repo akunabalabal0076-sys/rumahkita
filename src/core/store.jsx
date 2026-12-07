@@ -138,6 +138,11 @@ export function FamilyProvider({ children }) {
           skipNextPushRef.current = true;
           setState(normalizeState(row.data));
           setLastSyncedAt(row.updated_at || new Date().toISOString());
+        } else {
+          const initialPayload = normalizeState(defaultStorage.load());
+          delete initialPayload.activeMemberId;
+          await saveFamilyRoom(cloudConfig, initialPayload, clientIdRef.current);
+          setLastSyncedAt(new Date().toISOString());
         }
         setSyncStatus('synced');
 
