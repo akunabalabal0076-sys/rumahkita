@@ -1029,10 +1029,30 @@ export function FamilyProvider({ children }) {
     notify('Data cadangan berhasil dipulihkan');
   }, [notify]);
 
+  const clearAllDataForFreshStart = useCallback(() => {
+    updateState((prev) => ({
+      ...prev,
+      boardPosts: [],
+      vehicles: [],
+      serviceRecords: [],
+      fuelRecords: [],
+      shoppingChecklist: [],
+      shoppingLogs: [],
+      snackLogs: [],
+      schedules: [],
+      mealPlans: [],
+      mealIdeas: [],
+      mealHistory: [],
+      customModules: (prev.customModules || []).map((m) => ({ ...m, items: [] })),
+    }));
+    setActiveRoute('home');
+    notify('Semua data catatan dikosongkan — siap Fresh Start!');
+  }, [updateState, notify]);
+
   const resetDemoData = useCallback(() => {
     setState(createSeedState());
     setActiveRoute('home');
-    notify('Data contoh keluarga dimuat ulang');
+    notify('Aplikasi direset ke kondisi awal kosong');
   }, [notify]);
 
   // --- Cross-module Role-Aware Urgent Reminders ---
@@ -1302,6 +1322,7 @@ export function FamilyProvider({ children }) {
       deleteCustomItem,
       updateFamilySettings,
       importFullState,
+      clearAllDataForFreshStart,
       resetDemoData,
     }),
     [
@@ -1368,6 +1389,7 @@ export function FamilyProvider({ children }) {
       deleteCustomItem,
       updateFamilySettings,
       importFullState,
+      clearAllDataForFreshStart,
       resetDemoData,
     ]
   );

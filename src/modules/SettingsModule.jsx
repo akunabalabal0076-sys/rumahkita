@@ -46,7 +46,7 @@ export function SettingsModule() {
     disconnectCloud,
     syncNow,
     importFullState,
-    resetDemoData,
+    clearAllDataForFreshStart,
     notify,
   } = useFamily();
 
@@ -702,15 +702,21 @@ export function SettingsModule() {
               onChange={handleImportFile}
             />
             <button
+              id="btn-fresh-start"
               type="button"
               className="btn btn-danger-soft"
               onClick={() => {
-                if (window.confirm('Kembalikan ke data contoh awal? Catatan Anda yang belum di-backup akan hilang.')) {
-                  resetDemoData();
+                if (
+                  window.confirm(
+                    'Kosongkan semua catatan (pengingat, kendaraan, bensin, belanja, jajan, menu, jadwal) untuk Fresh Start? Nama anggota, PIN, dan koneksi cloud tetap aman.'
+                  )
+                ) {
+                  clearAllDataForFreshStart();
                 }
               }}
             >
-              Muat Ulang Data Contoh
+              <Icon name="trash" size={15} />
+              Kosongkan Semua Data (Fresh Start)
             </button>
           </div>
         </section>

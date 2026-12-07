@@ -344,18 +344,24 @@ export function QuickAddModal({ open, onClose, initialTab = 'reminder' }) {
 
             <div className="field">
               <label htmlFor="qa-srv-veh">Kendaraan</label>
-              <select
-                id="qa-srv-veh"
-                className="select"
-                value={vehId || state.vehicles[0]?.id || ''}
-                onChange={(e) => setVehId(e.target.value)}
-              >
-                {state.vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.plate})
-                  </option>
-                ))}
-              </select>
+              {state.vehicles.length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--ink-secondary)', padding: '8px 12px', background: 'var(--bg-canvas)', borderRadius: 10 }}>
+                  Belum ada kendaraan. Tambahkan mobil/motor dulu di menu <strong>Kendaraan & Bensin</strong>.
+                </div>
+              ) : (
+                <select
+                  id="qa-srv-veh"
+                  className="select"
+                  value={vehId || state.vehicles[0]?.id || ''}
+                  onChange={(e) => setVehId(e.target.value)}
+                >
+                  {state.vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.plate})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {vehMode === 'fuel' ? (

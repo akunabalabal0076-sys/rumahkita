@@ -231,25 +231,44 @@ export function VehicleModule() {
       </div>
 
       {/* Vehicle Selector Strip */}
-      <div className="chip-row" role="tablist" aria-label="Pilih kendaraan">
-        {state.vehicles.map((v) => {
-          const isActive = v.id === selectedVehicle?.id;
-          return (
-            <button
-              key={v.id}
-              type="button"
-              className={`chip ${isActive ? 'is-active' : ''}`}
-              onClick={() => setSelectedVehId(v.id)}
-            >
-              <Icon name="car" size={15} />
-              <span>{v.name}</span>
-              {v.plate && (
-                <span style={{ opacity: 0.78, fontSize: 12 }}>({v.plate})</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {state.vehicles.length > 0 && (
+        <div className="chip-row" role="tablist" aria-label="Pilih kendaraan">
+          {state.vehicles.map((v) => {
+            const isActive = v.id === selectedVehicle?.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                className={`chip ${isActive ? 'is-active' : ''}`}
+                onClick={() => setSelectedVehId(v.id)}
+              >
+                <Icon name="car" size={15} />
+                <span>{v.name}</span>
+                {v.plate && (
+                  <span style={{ opacity: 0.78, fontSize: 12 }}>({v.plate})</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!selectedVehicle && (
+        <section className="card empty-state">
+          <div className="empty-state-title">Belum ada kendaraan keluarga</div>
+          <p className="empty-state-desc">
+            Tambahkan mobil atau motor keluargamu dulu untuk mulai mencatat pengeluaran bensin, odometer KM, service bengkel, dan pengingat pajak STNK.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setVehicleModalOpen(true)}
+          >
+            <Icon name="plus" size={15} />
+            Tambah Kendaraan Pertama
+          </button>
+        </section>
+      )}
 
       {selectedVehicle && (
         <>
