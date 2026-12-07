@@ -47,6 +47,14 @@ create table if not exists public.voucher_codes (
   created_at timestamptz not null default now()
 );
 
+-- Indeks foreign key untuk performa query & RLS
+create index if not exists idx_families_owner_user_id
+  on public.families (owner_user_id);
+create index if not exists idx_family_device_links_user_id
+  on public.family_device_links (user_id);
+create index if not exists idx_voucher_codes_redeemed_by_family_id
+  on public.voucher_codes (redeemed_by_family_id);
+
 -- Hak akses dasar untuk authenticated users (RLS tetap menyaring baris!)
 grant usage on schema public to authenticated;
 grant select, insert, update on table public.families to authenticated;
@@ -81,6 +89,9 @@ as $$
   );
 $$;
 
+revoke execute on function public.is_family_member(uuid) from public, anon;
+grant execute on function public.is_family_member(uuid) to authenticated;
+
 -- RLS Policies untuk public.families
 drop policy if exists "Families: member can read own family" on public.families;
 create policy "Families: member can read own family"
@@ -92,7 +103,7 @@ drop policy if exists "Families: authenticated user can create own family" on pu
 create policy "Families: authenticated user can create own family"
   on public.families for insert
   to authenticated
-  with check (owner_user_id = auth.uid());
+  with check (owner_user_id = (select auth.uid()));
 
 drop policy if exists "Families: member can update own family" on public.families;
 create policy "Families: member can update own family"
@@ -106,17 +117,17 @@ drop policy if exists "Links: user reads own links" on public.family_device_link
 create policy "Links: user reads own links"
   on public.family_device_links for select
   to authenticated
-  using (user_id = auth.uid() or public.is_family_member(family_id));
+  using (user_id = (select auth.uid()) or public.is_family_member(family_id));
 
 drop policy if exists "Links: owner adds self link" on public.family_device_links;
 create policy "Links: owner adds self link"
   on public.family_device_links for insert
   to authenticated
   with check (
-    user_id = auth.uid()
+    user_id = (select auth.uid())
     and exists (
       select 1 from public.families f
-      where f.id = family_id and f.owner_user_id = auth.uid()
+      where f.id = family_id and f.owner_user_id = (select auth.uid())
     )
   );
 
@@ -161,6 +172,7 @@ begin
 end;
 $$;
 
+revoke execute on function public.join_family_by_invite(text) from public, anon;
 grant execute on function public.join_family_by_invite(text) to authenticated;
 
 -- RPC 2: Putar / Ganti Kode Undangan (hanya pemilik keluarga)
@@ -180,7 +192,7 @@ begin
     raise exception 'Hanya pemilik akun keluarga yang bisa mengganti kode undangan.';
   end if;
 
-  v_new_code := 'RK-' || upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 8));
+  v_new_code := 'RK-' || upper(substr(encode(extensions.gen_random_bytes(4), 'hex'), 1, 8));
 
   update public.families
   set invite_code = v_new_code,
@@ -191,6 +203,7 @@ begin
 end;
 $$;
 
+revoke execute on function public.rotate_invite_code(uuid) from public, anon;
 grant execute on function public.rotate_invite_code(uuid) to authenticated;
 
 -- RPC 3: Klaim Kode Voucher Pro (Aktivasi dari WhatsApp Admin)
@@ -248,6 +261,7 @@ begin
 end;
 $$;
 
+revoke execute on function public.redeem_voucher(uuid, text) from public, anon;
 grant execute on function public.redeem_voucher(uuid, text) to authenticated;
 
 -- Aktifkan Realtime di tabel public.families
