@@ -6,6 +6,9 @@ export function ProfileBar() {
     state,
     activeMember,
     isParent,
+    saasEnabled,
+    saasFamily,
+    planStatus,
     cloudConfig,
     syncStatus,
     syncNow,
@@ -13,7 +16,9 @@ export function ProfileBar() {
     logoutDevice,
   } = useFamily();
 
-  const syncBadgeLabel = !cloudConfig
+  const isCloudConnected = (saasEnabled && Boolean(saasFamily)) || Boolean(cloudConfig);
+
+  const syncBadgeLabel = !isCloudConnected
     ? 'Lokal'
     : syncStatus === 'syncing'
     ? 'Menyimpan...'
@@ -64,12 +69,12 @@ export function ProfileBar() {
         </div>
       )}
 
-      {cloudConfig ? (
+      {isCloudConnected ? (
         <button
           type="button"
           className={`badge ${syncStatus === 'error' ? 'badge-danger' : 'badge-success'}`}
           onClick={syncNow}
-          title={`Ruang ${cloudConfig.roomCode} — Klik untuk sinkronkan ulang`}
+          title="Klik untuk sinkronkan ulang data keluarga"
           style={{ cursor: 'pointer', height: 30 }}
         >
           <Icon name="cloud" size={13} />
@@ -78,6 +83,21 @@ export function ProfileBar() {
       ) : (
         <span className="badge badge-neutral topbar-hide-sm" style={{ height: 28 }}>
           Lokal
+        </span>
+      )}
+
+      {saasEnabled && saasFamily && isParent && (
+        <span
+          className={`badge topbar-hide-sm ${
+            planStatus.plan === 'pro'
+              ? 'badge-brand'
+              : planStatus.plan === 'expired'
+              ? 'badge-danger'
+              : 'badge-amber'
+          }`}
+          style={{ height: 28 }}
+        >
+          {planStatus.label}
         </span>
       )}
 

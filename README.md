@@ -13,8 +13,24 @@
 7. **Jadwal & Tugas Rumah** — Jadwal antar-jemput, les, dan piket rumah harian per penanggung jawab.
 8. **Ringkasan Pengeluaran Bulanan** — Agregasi otomatis dari Belanjaan, Jajan Anak, Service Kendaraan, dan Modul Kustom yang bernominal + target anggaran bulanan.
 9. **Hak Akses Role (Orang Tua vs Anak) & PIN 4 Digit** — Anak hanya melihat menu khusus anak (tidak bisa melihat Service Mobil Ayah, Riwayat Belanja Ibu, Ringkasan Pengeluaran, atau Pengaturan) dan tidak bisa berpindah ke akun Orang Tua tanpa PIN.
-10. **Sinkronisasi Online Multi-HP (Supabase Realtime + Link Undangan WhatsApp)** — Jalankan [`supabase/schema.sql`](supabase/schema.sql) sekali di proyek Supabase gratis, hubungkan di menu **Kelola & Tambah Modul → Sinkron Multi-HP**, lalu salin **Link Undangan** ke grup WhatsApp keluarga agar HP Ayah, Ibu, Kakak, dan Adik langsung sinkron real-time.
+10. **Multi-Keluarga Aman (SaaS + Supabase Auth + RLS + Voucher WhatsApp)** — Setiap keluarga mendaftar dengan Email/Password, mendapat ruang terisolasi (RLS ketat) + **Trial Gratis 14 Hari**, mengundang Ibu/Anak lewat **Kode Undangan privat (`RK-XXXXXXXX`)**, dan mengaktifkan/memperpanjang **Paket Keluarga Pro** memakai **Kode Voucher** dari WhatsApp Admin.
 11. **Kelola Modul & Tambah Fitur Baru (Tanpa Coding)** — Nyalakan/matikan modul bawaan, tambah template 1-klik, atau buat **Modul Kustom** sendiri.
+
+## Setup Mode Multi-Keluarga (Siap Jual di Vercel + Supabase)
+
+1. Jalankan [`supabase/saas_schema.sql`](supabase/saas_schema.sql) di **Supabase → SQL Editor → New query → Run**.
+2. Di **Supabase → Authentication → Providers**:
+   - **Email:** matikan *Confirm email* agar keluarga baru bisa langsung pakai setelah daftar.
+   - **Anonymous Sign-Ins:** aktifkan *Allow anonymous sign-ins* agar HP Ibu/Kakak/Adik bisa gabung 1-klik lewat Link Undangan tanpa perlu bikin email.
+3. Di **Vercel → Settings → Environment Variables**, isi:
+   - `VITE_SUPABASE_URL` — Project URL Supabase
+   - `VITE_SUPABASE_ANON_KEY` — Publishable / Anon Public Key Supabase
+   - `VITE_ADMIN_WHATSAPP` — Nomor WhatsApp kamu (format `628...`) untuk tombol beli voucher
+4. Redeploy Vercel! Untuk membuat kode voucher saat ada pembeli lewat WhatsApp, jalankan di Supabase SQL Editor:
+   ```sql
+   insert into public.voucher_codes (code, plan, duration_days, note)
+   values ('RK-PRO-THN-001', 'pro', 365, 'Pembeli WA - Keluarga Budi');
+   ```
 
 ## Arsitektur Modular (Siap Berkembang)
 

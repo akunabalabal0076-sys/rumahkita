@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rumahkita-cache-v8';
+const CACHE_NAME = 'rumahkita-cache-v9';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg'];
 
 self.addEventListener('install', (event) => {

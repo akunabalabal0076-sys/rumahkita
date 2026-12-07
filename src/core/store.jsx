@@ -12,6 +12,22 @@ import {
   subscribeFamilyRoom,
 } from './cloudSync';
 import { currentMonthISO, daysUntil, todayISO, uid } from './format';
+import {
+  clearSaasInviteParam,
+  computePlanStatus,
+  fetchMyFamily,
+  getAuthSession,
+  getSaasEnvConfig,
+  joinFamilyWithInviteCode,
+  parseSaasInviteFromUrl,
+  redeemFamilyVoucher,
+  rotateFamilyInviteCode,
+  saveSaasFamilyData,
+  signInFamilyEmail,
+  signOutSaasAccount,
+  signUpFamilyOwner,
+  subscribeSaasFamily,
+} from './saasClient';
 import { createSeedState } from './seedData';
 import { defaultStorage } from './storage';
 
@@ -65,10 +81,18 @@ function saveDeviceSession(session) {
 }
 
 export function FamilyProvider({ children }) {
+  const saasEnv = useMemo(() => getSaasEnvConfig(), []);
+  const saasEnabled = saasEnv.enabled;
+
   const [state, setState] = useState(() => normalizeState(defaultStorage.load()));
   const [deviceSession, setDeviceSession] = useState(loadDeviceSession);
-  const [cloudConfig, setCloudConfig] = useState(loadCloudConfig);
-  const [syncStatus, setSyncStatus] = useState(() => (loadCloudConfig() ? 'connecting' : 'local'));
+  const [cloudConfig, setCloudConfig] = useState(() => (saasEnabled ? null : loadCloudConfig()));
+  const [saasReady, setSaasReady] = useState(!saasEnabled);
+  const [saasSession, setSaasSession] = useState(null);
+  const [saasFamily, setSaasFamily] = useState(null);
+  const [syncStatus, setSyncStatus] = useState(() =>
+    saasEnabled ? 'connecting' : loadCloudConfig() ? 'connecting' : 'local'
+  );
   const [syncError, setSyncError] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [inviteBanner, setInviteBanner] = useState('');
@@ -79,21 +103,135 @@ export function FamilyProvider({ children }) {
   const skipNextPushRef = useRef(true);
   const pushTimerRef = useRef(null);
 
+  const planStatus = useMemo(() => computePlanStatus(saasFamily), [saasFamily]);
+
   const notify = useCallback((message) => {
     setToast({ id: Date.now(), message });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2800);
+    const t = setTimeout(() => setToast(null), 3000);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Save state to localStorage and debounced push to Supabase when connected
+  // Bootstrap Multi-Tenant SaaS Auth + ?invite=RK-XXXX auto-join
+  useEffect(() => {
+    if (!saasEnabled) return;
+    let cancelled = false;
+
+    async function bootSaas() {
+      try {
+        const urlInvite = parseSaasInviteFromUrl();
+        if (urlInvite) {
+          setSyncStatus('connecting');
+          const { session, family } = await joinFamilyWithInviteCode(urlInvite);
+          if (cancelled) return;
+          clearSaasInviteParam();
+          saveDeviceSession(null);
+          setDeviceSession(null);
+          setSaasSession(session);
+          setSaasFamily(family);
+          if (family?.data) {
+            skipNextPushRef.current = true;
+            setState(normalizeState(family.data));
+          }
+          setLastSyncedAt(family?.updated_at || new Date().toISOString());
+          setSyncStatus('synced');
+          setInviteBanner(`Terhubung ke ${family.name}! Pilih profil kamu & masukkan PIN.`);
+          setSaasReady(true);
+          return;
+        }
+
+        const session = await getAuthSession();
+        if (cancelled) return;
+        setSaasSession(session);
+        if (session) {
+          const fam = await fetchMyFamily();
+          if (cancelled) return;
+          if (fam) {
+            setSaasFamily(fam);
+            if (fam.data) {
+              skipNextPushRef.current = true;
+              setState(normalizeState(fam.data));
+            }
+            setLastSyncedAt(fam.updated_at || new Date().toISOString());
+            setSyncStatus('synced');
+          } else {
+            setSyncStatus('local');
+          }
+        } else {
+          setSyncStatus('local');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSyncStatus('error');
+          setSyncError(err.message || 'Gagal memuat akun keluarga.');
+        }
+      } finally {
+        if (!cancelled) setSaasReady(true);
+      }
+    }
+
+    bootSaas();
+    return () => {
+      cancelled = true;
+    };
+  }, [saasEnabled]);
+
+  // Subscribe Realtime to public.families when in SaaS mode
+  useEffect(() => {
+    if (!saasEnabled || !saasFamily?.id) return;
+    let cancelled = false;
+
+    const unsubscribe = subscribeSaasFamily(
+      saasFamily.id,
+      (remoteRow) => {
+        if (cancelled) return;
+        setSaasFamily((prev) => ({ ...(prev || {}), ...remoteRow }));
+        if (remoteRow.data) {
+          skipNextPushRef.current = true;
+          setState(normalizeState(remoteRow.data));
+        }
+        setLastSyncedAt(remoteRow.updated_at || new Date().toISOString());
+        setSyncStatus('synced');
+      },
+      clientIdRef.current
+    );
+
+    const onFocus = async () => {
+      try {
+        const fam = await fetchMyFamily();
+        if (!cancelled && fam) {
+          setSaasFamily(fam);
+          if (fam.data) {
+            skipNextPushRef.current = true;
+            setState(normalizeState(fam.data));
+          }
+          setLastSyncedAt(fam.updated_at || new Date().toISOString());
+          setSyncStatus('synced');
+        }
+      } catch {
+        // ignore transient offline focus refresh
+      }
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [saasEnabled, saasFamily?.id]);
+
+  // Save state to localStorage and debounced push to Supabase (SaaS or legacy)
   useEffect(() => {
     defaultStorage.save(state);
 
-    if (!cloudConfig) return;
+    const canPushSaas = saasEnabled && Boolean(saasFamily?.id);
+    const canPushLegacy = !saasEnabled && Boolean(cloudConfig);
+    if (!canPushSaas && !canPushLegacy) return;
+
     if (skipNextPushRef.current) {
       skipNextPushRef.current = false;
       return;
@@ -103,10 +241,13 @@ export function FamilyProvider({ children }) {
     pushTimerRef.current = setTimeout(async () => {
       try {
         setSyncStatus('syncing');
-        // Strip device-local activeMemberId before syncing shared family data
         const sharedPayload = { ...state };
         delete sharedPayload.activeMemberId;
-        await saveFamilyRoom(cloudConfig, sharedPayload, clientIdRef.current);
+        if (canPushSaas) {
+          await saveSaasFamilyData(saasFamily.id, sharedPayload, clientIdRef.current);
+        } else {
+          await saveFamilyRoom(cloudConfig, sharedPayload, clientIdRef.current);
+        }
         setSyncStatus('synced');
         setSyncError('');
         setLastSyncedAt(new Date().toISOString());
@@ -119,11 +260,11 @@ export function FamilyProvider({ children }) {
     return () => {
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
     };
-  }, [state, cloudConfig]);
+  }, [state, cloudConfig, saasEnabled, saasFamily?.id]);
 
-  // Pull from Supabase + subscribe Realtime whenever cloudConfig is active
+  // Legacy single-room sync (only when SaaS env is not enabled)
   useEffect(() => {
-    if (!cloudConfig) return;
+    if (saasEnabled || !cloudConfig) return;
 
     let cancelled = false;
     let unsubscribe = () => {};
@@ -185,10 +326,11 @@ export function FamilyProvider({ children }) {
       unsubscribe();
       window.removeEventListener('focus', onFocus);
     };
-  }, [cloudConfig]);
+  }, [saasEnabled, cloudConfig]);
 
-  // Auto-handle ?join=... invite link from WhatsApp!
+  // Auto-handle legacy ?join=... invite link
   useEffect(() => {
+    if (saasEnabled) return;
     const invite = parseInviteFromUrl();
     if (!invite) return;
 
@@ -201,7 +343,6 @@ export function FamilyProvider({ children }) {
         saveCloudConfig(invite);
         setCloudConfig(invite);
         clearInviteQueryParam();
-        // Reset device login so the invited member picks their own profile & PIN
         saveDeviceSession(null);
         setDeviceSession(null);
         if (row && row.data) {
@@ -219,7 +360,7 @@ export function FamilyProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [notify]);
+  }, [saasEnabled, notify]);
 
   const activeMember = useMemo(() => {
     if (deviceSession?.memberId) {
@@ -346,7 +487,149 @@ export function FamilyProvider({ children }) {
     notify('Sinkronisasi cloud dimatikan (mode lokal)');
   }, [notify]);
 
+  // --- Multi-Tenant SaaS Auth, Invite & Voucher Actions ---
+  const registerSaasFamily = useCallback(
+    async ({ email, password, familyName }) => {
+      try {
+        setSyncError('');
+        const initial = createSeedState();
+        const { session, family } = await signUpFamilyOwner({
+          email,
+          password,
+          familyName,
+          initialData: initial,
+        });
+        setSaasSession(session);
+        setSaasFamily(family);
+        skipNextPushRef.current = true;
+        setState(normalizeState(family.data));
+        setLastSyncedAt(family.updated_at || new Date().toISOString());
+        setSyncStatus('synced');
+        notify(`Ruang "${family.name}" berhasil dibuat! Trial Gratis 14 hari aktif.`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Gagal membuat akun keluarga.' };
+      }
+    },
+    [notify]
+  );
+
+  const loginSaasEmail = useCallback(
+    async ({ email, password }) => {
+      try {
+        setSyncError('');
+        const { session, family } = await signInFamilyEmail({ email, password });
+        if (!family) {
+          return {
+            ok: false,
+            error: 'Akun ini belum memiliki ruang keluarga. Silakan daftar keluarga baru atau gabung dengan kode undangan.',
+          };
+        }
+        setSaasSession(session);
+        setSaasFamily(family);
+        skipNextPushRef.current = true;
+        setState(normalizeState(family.data));
+        setLastSyncedAt(family.updated_at || new Date().toISOString());
+        setSyncStatus('synced');
+        notify(`Terhubung ke ${family.name}`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Email atau password salah.' };
+      }
+    },
+    [notify]
+  );
+
+  const joinSaasByInvite = useCallback(
+    async (inviteCode) => {
+      try {
+        setSyncError('');
+        const { session, family } = await joinFamilyWithInviteCode(inviteCode);
+        setSaasSession(session);
+        setSaasFamily(family);
+        skipNextPushRef.current = true;
+        setState(normalizeState(family.data));
+        setLastSyncedAt(family.updated_at || new Date().toISOString());
+        setSyncStatus('synced');
+        notify(`Berhasil bergabung ke ${family.name}`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Kode undangan tidak valid.' };
+      }
+    },
+    [notify]
+  );
+
+  const rotateInviteCode = useCallback(async () => {
+    if (!saasFamily?.id) return { ok: false, error: 'Tidak dalam mode cloud SaaS.' };
+    try {
+      const newCode = await rotateFamilyInviteCode(saasFamily.id);
+      setSaasFamily((prev) => (prev ? { ...prev, invite_code: newCode } : prev));
+      notify(`Kode undangan baru: ${newCode}`);
+      return { ok: true, code: newCode };
+    } catch (err) {
+      notify(err.message || 'Gagal mengganti kode undangan');
+      return { ok: false, error: err.message };
+    }
+  }, [saasFamily, notify]);
+
+  const redeemVoucher = useCallback(
+    async (voucherCode) => {
+      if (!saasFamily?.id) return { ok: false, error: 'Masuk ke akun keluarga dulu.' };
+      try {
+        const res = await redeemFamilyVoucher(saasFamily.id, voucherCode);
+        setSaasFamily((prev) =>
+          prev
+            ? {
+                ...prev,
+                plan: res.plan,
+                plan_expires_at: res.plan_expires_at,
+              }
+            : prev
+        );
+        notify(`Voucher aktif! Paket Keluarga Pro diperpanjang ${res.duration_days} hari.`);
+        return { ok: true, ...res };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Kode voucher tidak valid.' };
+      }
+    },
+    [saasFamily, notify]
+  );
+
+  const logoutSaasAccount = useCallback(async () => {
+    await signOutSaasAccount();
+    saveDeviceSession(null);
+    setDeviceSession(null);
+    setSaasSession(null);
+    setSaasFamily(null);
+    setSyncStatus('local');
+    setActiveRoute('home');
+    notify('Keluar dari akun keluarga');
+  }, [notify]);
+
   const syncNow = useCallback(async () => {
+    if (saasEnabled && saasFamily?.id) {
+      try {
+        setSyncStatus('syncing');
+        const fam = await fetchMyFamily();
+        if (fam) {
+          setSaasFamily(fam);
+          if (fam.data) {
+            skipNextPushRef.current = true;
+            setState(normalizeState(fam.data));
+          }
+          setLastSyncedAt(fam.updated_at || new Date().toISOString());
+        }
+        setSyncStatus('synced');
+        setSyncError('');
+        notify('Data keluarga sudah paling baru');
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err.message || 'Gagal menyinkronkan data');
+        notify('Gagal sinkronisasi, cek koneksi internet');
+      }
+      return;
+    }
     if (!cloudConfig) return;
     try {
       setSyncStatus('syncing');
@@ -364,7 +647,7 @@ export function FamilyProvider({ children }) {
       setSyncError(err.message || 'Gagal menyinkronkan data');
       notify('Gagal sinkronisasi, cek koneksi internet');
     }
-  }, [cloudConfig, notify]);
+  }, [saasEnabled, saasFamily?.id, cloudConfig, notify]);
 
   // --- Member actions ---
   const addMember = useCallback((member) => {
@@ -1266,6 +1549,12 @@ export function FamilyProvider({ children }) {
       isParent,
       isChild,
       memberById,
+      saasEnabled,
+      saasReady,
+      saasSession,
+      saasFamily,
+      planStatus,
+      adminWhatsApp: saasEnv.adminWhatsApp,
       cloudConfig,
       syncStatus,
       syncError,
@@ -1278,6 +1567,12 @@ export function FamilyProvider({ children }) {
       loginAsMember,
       logoutDevice,
       setActiveMember,
+      registerSaasFamily,
+      loginSaasEmail,
+      joinSaasByInvite,
+      rotateInviteCode,
+      redeemVoucher,
+      logoutSaasAccount,
       connectCloudRoom,
       disconnectCloud,
       syncNow,
@@ -1333,6 +1628,12 @@ export function FamilyProvider({ children }) {
       isParent,
       isChild,
       memberById,
+      saasEnabled,
+      saasReady,
+      saasSession,
+      saasFamily,
+      planStatus,
+      saasEnv.adminWhatsApp,
       cloudConfig,
       syncStatus,
       syncError,
@@ -1345,6 +1646,12 @@ export function FamilyProvider({ children }) {
       loginAsMember,
       logoutDevice,
       setActiveMember,
+      registerSaasFamily,
+      loginSaasEmail,
+      joinSaasByInvite,
+      rotateInviteCode,
+      redeemVoucher,
+      logoutSaasAccount,
       connectCloudRoom,
       disconnectCloud,
       syncNow,

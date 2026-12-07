@@ -25,11 +25,21 @@ function RumahKitaShell() {
     activeMember,
     isAuthenticated,
     isChild,
+    saasEnabled,
+    saasReady,
+    saasFamily,
+    planStatus,
+    adminWhatsApp,
+    redeemVoucher,
+    logoutSaasAccount,
     urgentAlerts,
     toast,
   } = useFamily();
   const [quickAddState, setQuickAddState] = useState({ open: false, tab: 'reminder' });
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [expiredVoucher, setExpiredVoucher] = useState('');
+  const [expiredErr, setExpiredErr] = useState('');
+  const [expiredBusy, setExpiredBusy] = useState(false);
 
   const navModules = getEnabledNavModules(state, activeMember?.role || 'child');
   const activeNav = navModules.find((m) => m.id === activeRoute) || navModules[0];
@@ -42,6 +52,20 @@ function RumahKitaShell() {
     document.title = activeNav ? `${activeNav.name} — RumahKita` : 'RumahKita — Hub Keluarga';
   }, [activeNav, isAuthenticated]);
 
+  if (saasEnabled && !saasReady) {
+    return (
+      <div className="auth-screen">
+        <div className="auth-card" style={{ textAlign: 'center', alignItems: 'center' }}>
+          <div className="brand-mark" style={{ width: 48, height: 48, borderRadius: 14 }}>
+            <img src="./icons/icon.svg" alt="RumahKita" width={48} height={48} />
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>Memuat ruang keluarga...</div>
+          <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>Menghubungkan ke cloud RumahKita</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
       <>
@@ -52,6 +76,81 @@ function RumahKitaShell() {
           </div>
         )}
       </>
+    );
+  }
+
+  if (saasEnabled && saasFamily && !planStatus.isActive) {
+    const waText = encodeURIComponent(
+      `Halo Admin RumahKita, saya ingin perpanjang/aktifkan Paket Keluarga Pro untuk "${saasFamily.name}" (ID: ${saasFamily.id.slice(0, 8)}).`
+    );
+    const waUrl = adminWhatsApp ? `https://wa.me/${adminWhatsApp}?text=${waText}` : '';
+
+    async function handleExpiredRedeem(e) {
+      e.preventDefault();
+      if (!expiredVoucher.trim()) return;
+      setExpiredBusy(true);
+      setExpiredErr('');
+      const res = await redeemVoucher(expiredVoucher);
+      setExpiredBusy(false);
+      if (!res.ok) setExpiredErr(res.error);
+      else setExpiredVoucher('');
+    }
+
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="brand-mark" style={{ width: 44, height: 44, borderRadius: 13 }}>
+              <img src="./icons/icon.svg" alt="RumahKita" width={44} height={44} />
+            </div>
+            <div>
+              <h1 className="auth-title">Masa Aktif Selesai</h1>
+              <p className="auth-sub">{saasFamily.name}</p>
+            </div>
+          </div>
+
+          <p style={{ fontSize: 14, color: 'var(--ink-secondary)' }}>
+            Masa Trial / Paket Pro untuk ruang keluarga ini telah berakhir. <strong>Semua data keluargamu tetap aman tersimpan</strong> — masukkan kode voucher aktivasi untuk melanjutkan.
+          </p>
+
+          <form className="form-stack" onSubmit={handleExpiredRedeem}>
+            <div className="field">
+              <label htmlFor="exp-voucher">Kode Voucher Aktivasi Pro</label>
+              <input
+                id="exp-voucher"
+                className="input num"
+                style={{ textTransform: 'uppercase', fontWeight: 700 }}
+                placeholder="RK-PRO-XXXX"
+                value={expiredVoucher}
+                onChange={(e) => setExpiredVoucher(e.target.value.toUpperCase())}
+                required
+              />
+              {expiredErr && (
+                <span style={{ fontSize: 13, color: 'var(--danger)', fontWeight: 600 }}>{expiredErr}</span>
+              )}
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={expiredBusy}>
+              {expiredBusy ? 'Mengaktifkan...' : 'Aktifkan Voucher Sekarang'}
+            </button>
+          </form>
+
+          {waUrl && (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-secondary"
+              style={{ textDecoration: 'none' }}
+            >
+              Pesan Kode Voucher via WhatsApp
+            </a>
+          )}
+
+          <button type="button" className="btn btn-ghost btn-sm" onClick={logoutSaasAccount}>
+            Keluar Akun
+          </button>
+        </div>
+      </div>
     );
   }
 

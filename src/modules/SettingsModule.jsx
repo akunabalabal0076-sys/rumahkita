@@ -6,13 +6,14 @@ import {
   getEnvSupabaseDefaults,
   SUPABASE_SQL_SNIPPET,
 } from '../core/cloudSync';
-import { formatRupiah, todayISO } from '../core/format';
+import { formatDate, formatRupiah, todayISO } from '../core/format';
 import {
   ACCENT_PALETTE,
   BUILTIN_MODULES,
   CUSTOM_MODULE_TEMPLATES,
   getAccent,
 } from '../core/registry';
+import { buildSaasInviteUrl } from '../core/saasClient';
 import { buildBackupPayload, parseBackupPayload } from '../core/storage';
 import { useFamily } from '../core/store';
 
@@ -29,6 +30,10 @@ const CUSTOM_ICONS = [
 export function SettingsModule() {
   const {
     state,
+    saasEnabled,
+    saasFamily,
+    planStatus,
+    adminWhatsApp,
     cloudConfig,
     syncStatus,
     syncError,
@@ -42,6 +47,9 @@ export function SettingsModule() {
     updateMember,
     deleteMember,
     updateFamilySettings,
+    rotateInviteCode,
+    redeemVoucher,
+    logoutSaasAccount,
     connectCloudRoom,
     disconnectCloud,
     syncNow,
@@ -59,7 +67,12 @@ export function SettingsModule() {
   const [pinDraft, setPinDraft] = useState('');
   const fileInputRef = useRef(null);
 
-  // Cloud sync form
+  // SaaS Voucher state
+  const [voucherCode, setVoucherCode] = useState('');
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherError, setVoucherError] = useState('');
+
+  // Cloud sync form (legacy / self-hosted)
   const [cloudUrl, setCloudUrl] = useState(cloudConfig?.url || envDefaults.url || '');
   const [cloudKey, setCloudKey] = useState(cloudConfig?.anonKey || envDefaults.anonKey || '');
   const [roomCode, setRoomCode] = useState(cloudConfig?.roomCode || 'KELUARGA-KITA');
@@ -90,6 +103,27 @@ export function SettingsModule() {
 
   const toggleableBuiltins = BUILTIN_MODULES.filter((m) => !m.core);
   const inviteLink = cloudConfig ? buildInviteUrl(cloudConfig) : '';
+  const saasInviteLink = saasFamily?.invite_code ? buildSaasInviteUrl(saasFamily.invite_code) : '';
+
+  async function handleRedeemVoucher(e) {
+    e.preventDefault();
+    if (!voucherCode.trim()) return;
+    setVoucherBusy(true);
+    setVoucherError('');
+    const res = await redeemVoucher(voucherCode);
+    setVoucherBusy(false);
+    if (res.ok) {
+      setVoucherCode('');
+    } else {
+      setVoucherError(res.error || 'Kode voucher tidak valid.');
+    }
+  }
+
+  function handleCopySaasInvite() {
+    if (!saasInviteLink) return;
+    navigator.clipboard?.writeText(saasInviteLink);
+    notify('Link undangan aman disalin — tinggal kirim ke WhatsApp keluarga!');
+  }
 
   async function handleConnectCloud(e) {
     e.preventDefault();
@@ -231,7 +265,9 @@ export function SettingsModule() {
           className={`tab-btn ${tab === 'cloud' ? 'is-active' : ''}`}
           onClick={() => setTab('cloud')}
         >
-          Sinkron Multi-HP {cloudConfig ? '●' : ''}
+          {saasEnabled && saasFamily
+            ? 'Paket & Undangan ●'
+            : `Sinkron Multi-HP ${cloudConfig ? '●' : ''}`}
         </button>
         <button
           type="button"
@@ -256,8 +292,184 @@ export function SettingsModule() {
         </button>
       </div>
 
-      {/* TAB: CLOUD SYNC & INVITE LINK */}
-      {tab === 'cloud' && (
+      {/* TAB: SAAS PLAN, VOUCHER & SECURE INVITE */}
+      {tab === 'cloud' && saasEnabled && saasFamily && (
+        <>
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <h2 className="card-title">Status Paket Keluarga</h2>
+                  <span
+                    className={`badge ${
+                      planStatus.plan === 'pro'
+                        ? 'badge-brand'
+                        : planStatus.plan === 'expired'
+                        ? 'badge-danger'
+                        : 'badge-amber'
+                    }`}
+                  >
+                    <Icon name="shield" size={13} />
+                    {planStatus.label}
+                  </span>
+                </div>
+                <p className="card-subtitle">
+                  Ruang: <strong>{saasFamily.name}</strong>
+                  {planStatus.expiresAt
+                    ? ` • Berlaku s/d ${formatDate(planStatus.expiresAt.slice(0, 10))}`
+                    : ''}
+                  {lastSyncedAt
+                    ? ` • Tersinkron ${new Date(lastSyncedAt).toLocaleTimeString('id-ID')}`
+                    : ''}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={syncNow}>
+                  <Icon name="refresh" size={14} />
+                  Sinkronkan
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-soft btn-sm"
+                  onClick={() => {
+                    if (window.confirm('Keluar dari akun keluarga di perangkat ini?')) {
+                      logoutSaasAccount();
+                    }
+                  }}
+                >
+                  <Icon name="logout" size={14} />
+                  Keluar Akun
+                </button>
+              </div>
+            </div>
+
+            {/* Voucher Activation Form */}
+            <form
+              onSubmit={handleRedeemVoucher}
+              style={{
+                background: 'var(--bg-canvas)',
+                padding: 16,
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                Aktivasi / Perpanjang Paket Pro dengan Kode Voucher
+              </div>
+              <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+                Sudah mendapatkan kode voucher dari WhatsApp Admin? Masukkan di bawah untuk langsung mengaktifkan atau memperpanjang masa aktif seluruh HP keluarga.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  id="input-voucher-code"
+                  className="input num"
+                  style={{ flex: 1, minWidth: 200, textTransform: 'uppercase', fontWeight: 700, background: 'var(--bg-surface)' }}
+                  placeholder="Contoh: RK-PRO-THN-001"
+                  value={voucherCode}
+                  onChange={(e) => {
+                    setVoucherCode(e.target.value.toUpperCase());
+                    setVoucherError('');
+                  }}
+                  required
+                />
+                <button type="submit" className="btn btn-primary" disabled={voucherBusy}>
+                  <Icon name="sparkles" size={15} />
+                  {voucherBusy ? 'Memeriksa...' : 'Aktifkan Voucher'}
+                </button>
+              </div>
+              {voucherError && (
+                <div style={{ fontSize: 13, color: 'var(--danger)', fontWeight: 600 }}>
+                  {voucherError}
+                </div>
+              )}
+              {adminWhatsApp && (
+                <div>
+                  <a
+                    href={`https://wa.me/${adminWhatsApp}?text=${encodeURIComponent(
+                      `Halo Admin RumahKita, saya ingin beli/perpanjang Voucher Paket Pro untuk "${saasFamily.name}" (ID: ${saasFamily.id.slice(0, 8)}).`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Beli / Perpanjang Voucher via WhatsApp
+                  </a>
+                </div>
+              )}
+            </form>
+          </section>
+
+          {/* Secure Family Invite Card */}
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
+              <div>
+                <h2 className="card-title">Undang Ibu, Kakak & Adik (Aman & Privat)</h2>
+                <p className="card-subtitle">
+                  Data keluargamu terisolasi penuh (Row Level Security). Hanya perangkat yang diundang dengan kode ini yang bisa bergabung.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Ganti kode undangan dengan yang baru? Link undangan lama tidak akan bisa dipakai lagi untuk perangkat baru.'
+                    )
+                  ) {
+                    rotateInviteCode();
+                  }
+                }}
+              >
+                <Icon name="refresh" size={14} />
+                Ganti Kode
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: 'var(--brand-tint)',
+                padding: 16,
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--brand-ink)' }}>
+                  Kode Undangan:
+                </span>
+                <span
+                  className="badge badge-brand num"
+                  style={{ fontSize: 14, fontWeight: 800, letterSpacing: '0.06em', padding: '4px 12px', background: '#fff' }}
+                >
+                  {saasFamily.invite_code}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  className="input"
+                  readOnly
+                  value={saasInviteLink}
+                  style={{ flex: 1, minWidth: 220, background: 'var(--bg-surface)', fontSize: 12.5 }}
+                  onFocus={(e) => e.target.select()}
+                />
+                <button type="button" className="btn btn-primary" onClick={handleCopySaasInvite}>
+                  <Icon name="copy" size={15} />
+                  Salin Link Undangan
+                </button>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* TAB: LEGACY CLOUD SYNC (only when !saasEnabled) */}
+      {tab === 'cloud' && !(saasEnabled && saasFamily) && (
         <>
           {cloudConfig && (
             <section className="card form-stack">

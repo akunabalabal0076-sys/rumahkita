@@ -55,30 +55,17 @@ export function getEnvSupabaseDefaults() {
 export function loadCloudConfig() {
   try {
     const raw = window.localStorage.getItem(CLOUD_CONFIG_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed?.url && parsed?.anonKey && parsed?.roomCode) {
-        return {
-          url: parsed.url.trim().replace(/\/+$/, ''),
-          anonKey: parsed.anonKey.trim(),
-          roomCode: normalizeRoomCode(parsed.roomCode),
-        };
-      }
-    }
-  } catch {
-    // ignore storage errors and fall through to env defaults
-  }
-
-  const env = getEnvSupabaseDefaults();
-  if (env.url && env.anonKey && env.roomCode) {
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.url || !parsed?.anonKey || !parsed?.roomCode) return null;
     return {
-      url: env.url,
-      anonKey: env.anonKey,
-      roomCode: env.roomCode,
-      fromEnv: true,
+      url: parsed.url.trim().replace(/\/+$/, ''),
+      anonKey: parsed.anonKey.trim(),
+      roomCode: normalizeRoomCode(parsed.roomCode),
     };
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export function saveCloudConfig(config) {
