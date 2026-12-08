@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { Modal } from '../components/Modal';
 import {
+  changeMyAdminPassword,
   createAdminVouchers,
   deleteAdminFamily,
   deleteAdminVoucher,
   fetchAdminOverview,
   manageSaasAdmins,
+  resetUserPassword,
   rotateAdminFamilyInvite,
   updateAdminFamilyPlan,
 } from '../core/adminClient';
@@ -74,6 +76,32 @@ function buildVoucherWhatsAppMessage(voucher) {
     '2. Buka *Kelola & Tambah Modul* → tab *Paket & Undangan*',
     '3. Masukkan kode voucher di atas lalu klik *Aktifkan*',
   ].join('\n');
+}
+
+function generateTempPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const digits = '23456789';
+  const buf = new Uint32Array(8);
+  window.crypto?.getRandomValues(buf);
+  const part1 = Array.from(buf.slice(0, 4), (n) => digits[n % digits.length]).join('');
+  const part2 = Array.from(buf.slice(4, 8), (n) => chars[n % chars.length]).join('');
+  return `RK-${part1}-${part2}`;
+}
+
+function buildPasswordResetWhatsAppMessage({ email, newPassword, familyName }) {
+  const loginUrl = `${window.location.origin}${window.location.pathname}`;
+  return [
+    'Halo, password akun *RumahKita* Anda sudah direset oleh Admin.',
+    familyName ? `Keluarga: *${familyName}*` : '',
+    '',
+    `Email: *${email}*`,
+    `Password Baru: *${newPassword}*`,
+    '',
+    `Silakan masuk di: ${loginUrl}`,
+    'Pilih tab *Masuk Akun*, lalu masukkan email dan password baru di atas.',
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
 }
 
 function toDateInputValue(iso) {
@@ -148,6 +176,20 @@ export function AdminModule() {
   // Users filter
   const [userFilter, setUserFilter] = useState('all'); // 'all' | 'email' | 'anon'
   const [userSearch, setUserSearch] = useState('');
+
+  // Password reset modal state (for any email user)
+  const [resetTarget, setResetTarget] = useState(null); // { userId, email, familyName }
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetShowPassword, setResetShowPassword] = useState(true);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetResult, setResetResult] = useState(null);
+
+  // Admin self password change state
+  const [myNewPassword, setMyNewPassword] = useState('');
+  const [myConfirmPassword, setMyConfirmPassword] = useState('');
+  const [myPassBusy, setMyPassBusy] = useState(false);
+  const [myPassError, setMyPassError] = useState('');
 
   // Admin management state
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -348,6 +390,72 @@ export function AdminModule() {
       notify(err.message || 'Gagal menghapus admin');
     } finally {
       setAdminActionBusy(false);
+    }
+  }
+
+  function openResetPasswordModal({ userId, email, familyName = '' }) {
+    setResetTarget({ userId, email, familyName });
+    setResetPassword(generateTempPassword());
+    setResetShowPassword(true);
+    setResetError('');
+    setResetResult(null);
+  }
+
+  function closeResetPasswordModal() {
+    setResetTarget(null);
+    setResetPassword('');
+    setResetError('');
+    setResetResult(null);
+  }
+
+  async function handleResetUserPassword(e) {
+    e.preventDefault();
+    if (!resetTarget?.userId) return;
+    if (resetPassword.length < 6) {
+      setResetError('Password baru minimal 6 karakter.');
+      return;
+    }
+    setResetBusy(true);
+    setResetError('');
+    try {
+      await resetUserPassword({
+        userId: resetTarget.userId,
+        newPassword: resetPassword,
+      });
+      setResetResult({
+        email: resetTarget.email,
+        newPassword: resetPassword,
+        familyName: resetTarget.familyName,
+      });
+      notify(`Password untuk ${resetTarget.email} berhasil direset!`);
+    } catch (err) {
+      setResetError(err.message || 'Gagal mereset password pengguna.');
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function handleChangeMyAdminPassword(e) {
+    e.preventDefault();
+    setMyPassError('');
+    if (myNewPassword.length < 6) {
+      setMyPassError('Password baru minimal 6 karakter.');
+      return;
+    }
+    if (myNewPassword !== myConfirmPassword) {
+      setMyPassError('Konfirmasi password tidak cocok.');
+      return;
+    }
+    setMyPassBusy(true);
+    try {
+      await changeMyAdminPassword(myNewPassword);
+      setMyNewPassword('');
+      setMyConfirmPassword('');
+      notify('Password akun Admin Anda berhasil diperbarui!');
+    } catch (err) {
+      setMyPassError(err.message || 'Gagal memperbarui password.');
+    } finally {
+      setMyPassBusy(false);
     }
   }
 
@@ -1016,6 +1124,23 @@ export function AdminModule() {
                           <Icon name="sparkles" size={14} />
                           Atur Paket
                         </button>
+                        {fam.owner_user_id && fam.owner_email && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              openResetPasswordModal({
+                                userId: fam.owner_user_id,
+                                email: fam.owner_email,
+                                familyName: fam.name,
+                              })
+                            }
+                            title="Reset password pemilik keluarga"
+                          >
+                            <Icon name="lock" size={14} />
+                            Reset PW
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -1057,7 +1182,7 @@ export function AdminModule() {
               <div>
                 <h2 className="card-title">Akun Pengguna Terdaftar ({filteredUsers.length})</h2>
                 <p className="card-subtitle">
-                  Menampilkan hingga 200 akun terbaru di Supabase Auth (akun email Orang Tua & perangkat undangan anonim).
+                  Menampilkan hingga 200 akun terbaru di Supabase Auth. Klik <strong>Reset Password</strong> untuk membantu pelanggan yang lupa password.
                 </p>
               </div>
             </div>
@@ -1119,6 +1244,23 @@ export function AdminModule() {
                         <span>Login terakhir: {formatDateTime(u.last_sign_in_at)}</span>
                       </div>
                     </div>
+                    {!u.is_anonymous && u.email && (
+                      <div className="row-end" style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            openResetPasswordModal({
+                              userId: u.id,
+                              email: u.email,
+                            })
+                          }
+                        >
+                          <Icon name="lock" size={14} />
+                          Reset Password
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1201,59 +1343,111 @@ export function AdminModule() {
               </form>
             </section>
 
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2 className="card-title">Status Sistem & Integrasi</h2>
-                  <p className="card-subtitle">Konfigurasi cloud aktif pada build aplikasi ini.</p>
-                </div>
-              </div>
-
-              <div className="item-list">
-                <div className="list-row">
-                  <div className="row-main">
-                    <div className="row-title">URL Admin Panel</div>
-                    <div className="row-meta" style={{ wordBreak: 'break-all' }}>
-                      {adminUrl}
-                    </div>
+            <div className="form-stack" style={{ gap: 16 }}>
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2 className="card-title">Ganti Password Admin Saya</h2>
+                    <p className="card-subtitle">
+                      Perbarui password untuk akun <strong>{currentEmail}</strong> yang sedang Anda gunakan.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleCopy(adminUrl, 'URL Admin Panel disalin')}
-                  >
-                    <Icon name="copy" size={14} />
-                    Salin
+                </div>
+
+                <form className="form-stack" onSubmit={handleChangeMyAdminPassword}>
+                  {myPassError && (
+                    <div className="reminder-strip">
+                      <Icon name="bell" size={16} />
+                      <span>{myPassError}</span>
+                    </div>
+                  )}
+                  <div className="field">
+                    <label htmlFor="adm-my-new-pass">Password Baru</label>
+                    <input
+                      id="adm-my-new-pass"
+                      type="password"
+                      minLength={6}
+                      className="input"
+                      placeholder="Minimal 6 karakter"
+                      value={myNewPassword}
+                      onChange={(e) => setMyNewPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="adm-my-confirm-pass">Ulangi Password Baru</label>
+                    <input
+                      id="adm-my-confirm-pass"
+                      type="password"
+                      minLength={6}
+                      className="input"
+                      placeholder="Ketik ulang password baru"
+                      value={myConfirmPassword}
+                      onChange={(e) => setMyConfirmPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={myPassBusy}>
+                    <Icon name="lock" size={15} />
+                    {myPassBusy ? 'Menyimpan...' : 'Simpan Password Admin'}
                   </button>
+                </form>
+              </section>
+
+              <section className="card">
+                <div className="card-header">
+                  <div>
+                    <h2 className="card-title">Status Sistem & Integrasi</h2>
+                    <p className="card-subtitle">Konfigurasi cloud aktif pada build aplikasi ini.</p>
+                  </div>
                 </div>
 
-                <div className="list-row">
-                  <div className="row-main">
-                    <div className="row-title">Supabase Project URL</div>
-                    <div className="row-meta" style={{ wordBreak: 'break-all' }}>
-                      {envConfig.url || 'Belum dikonfigurasi'}
+                <div className="item-list">
+                  <div className="list-row">
+                    <div className="row-main">
+                      <div className="row-title">URL Admin Panel</div>
+                      <div className="row-meta" style={{ wordBreak: 'break-all' }}>
+                        {adminUrl}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleCopy(adminUrl, 'URL Admin Panel disalin')}
+                    >
+                      <Icon name="copy" size={14} />
+                      Salin
+                    </button>
                   </div>
-                  <span className="badge badge-success">Terhubung</span>
-                </div>
 
-                <div className="list-row">
-                  <div className="row-main">
-                    <div className="row-title">WhatsApp Admin (VITE_ADMIN_WHATSAPP)</div>
-                    <div className="row-meta">
-                      {adminWhatsApp ? (
-                        <span className="num">+{adminWhatsApp}</span>
-                      ) : (
-                        'Belum diset — atur di Vercel Environment Variables agar tombol pesan voucher WA muncul.'
-                      )}
+                  <div className="list-row">
+                    <div className="row-main">
+                      <div className="row-title">Supabase Project URL</div>
+                      <div className="row-meta" style={{ wordBreak: 'break-all' }}>
+                        {envConfig.url || 'Belum dikonfigurasi'}
+                      </div>
                     </div>
+                    <span className="badge badge-success">Terhubung</span>
                   </div>
-                  <span className={`badge ${adminWhatsApp ? 'badge-success' : 'badge-amber'}`}>
-                    {adminWhatsApp ? 'Aktif' : 'Belum Diset'}
-                  </span>
+
+                  <div className="list-row">
+                    <div className="row-main">
+                      <div className="row-title">WhatsApp Admin (VITE_ADMIN_WHATSAPP)</div>
+                      <div className="row-meta">
+                        {adminWhatsApp ? (
+                          <span className="num">+{adminWhatsApp}</span>
+                        ) : (
+                          'Belum diset — atur di Vercel Environment Variables agar tombol pesan voucher WA muncul.'
+                        )}
+                      </div>
+                    </div>
+                    <span className={`badge ${adminWhatsApp ? 'badge-success' : 'badge-amber'}`}>
+                      {adminWhatsApp ? 'Aktif' : 'Belum Diset'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
         )}
       </main>
@@ -1386,6 +1580,142 @@ export function AdminModule() {
                 {familyActionBusy ? 'Menghapus...' : 'Ya, Hapus Permanen'}
               </button>
             </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal: Reset Password Pengguna */}
+      <Modal
+        open={Boolean(resetTarget)}
+        title="Reset Password Pengguna"
+        onClose={closeResetPasswordModal}
+      >
+        {resetTarget && (
+          <div className="form-stack" style={{ gap: 14 }}>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+              Target akun: <strong>{resetTarget.email}</strong>
+              {resetTarget.familyName ? ` (${resetTarget.familyName})` : ''}
+            </div>
+
+            {resetResult ? (
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--brand-tint)',
+                  border: '1px solid var(--border-mid)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--brand)' }}>
+                  Password berhasil diperbarui!
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--ink-primary)' }}>
+                  <div>
+                    Email: <strong>{resetResult.email}</strong>
+                  </div>
+                  <div>
+                    Password Baru:{' '}
+                    <strong className="num" style={{ letterSpacing: '0.04em' }}>
+                      {resetResult.newPassword}
+                    </strong>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleCopy(resetResult.newPassword, 'Password baru disalin')}
+                  >
+                    <Icon name="copy" size={14} />
+                    Salin Password
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      handleCopy(
+                        buildPasswordResetWhatsAppMessage(resetResult),
+                        'Pesan WA info password baru disalin!'
+                      )
+                    }
+                  >
+                    <Icon name="copy" size={14} />
+                    Salin Pesan WA
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={closeResetPasswordModal}
+                  >
+                    Selesai
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form className="form-stack" onSubmit={handleResetUserPassword}>
+                {resetError && (
+                  <div className="reminder-strip">
+                    <Icon name="bell" size={16} />
+                    <span>{resetError}</span>
+                  </div>
+                )}
+
+                <div className="field">
+                  <label htmlFor="adm-reset-pw">Password Baru (minimal 6 karakter)</label>
+                  <input
+                    id="adm-reset-pw"
+                    type={resetShowPassword ? 'text' : 'password'}
+                    minLength={6}
+                    maxLength={128}
+                    className="input num"
+                    style={{ fontWeight: 700, letterSpacing: '0.03em' }}
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setResetPassword(generateTempPassword())}
+                  >
+                    <Icon name="refresh" size={14} />
+                    Buat Acak
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setResetShowPassword((v) => !v)}
+                  >
+                    {resetShowPassword ? 'Sembunyikan' : 'Tampilkan'}
+                  </button>
+                </div>
+
+                <p style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                  Password baru langsung aktif seketika — setelah disimpan, Anda bisa langsung menyalin pesan WhatsApp
+                  untuk dikirim ke pelanggan.
+                </p>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={closeResetPasswordModal}
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={resetBusy}>
+                    <Icon name="lock" size={14} />
+                    {resetBusy ? 'Menyimpan...' : 'Simpan Password Baru'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </Modal>

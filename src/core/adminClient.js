@@ -138,3 +138,39 @@ export async function manageSaasAdmins({ action, email, note = '' }) {
   if (error) throw new Error(error.message);
   return Array.isArray(data) ? data : [];
 }
+
+export async function resetUserPassword({ userId, newPassword }) {
+  const client = getSaasClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+
+  const { data, error } = await client.functions.invoke('admin-reset-password', {
+    body: { userId, newPassword },
+  });
+
+  if (error) {
+    let msg = error.message || 'Gagal mereset password.';
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const body = await error.context.json();
+        if (body?.error) msg = body.error;
+      }
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(msg);
+  }
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
+  return data;
+}
+
+export async function changeMyAdminPassword(newPassword) {
+  const client = getSaasClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(error.message);
+  return true;
+}
