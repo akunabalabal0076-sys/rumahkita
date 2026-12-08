@@ -97,7 +97,7 @@ drop policy if exists "Families: member can read own family" on public.families;
 create policy "Families: member can read own family"
   on public.families for select
   to authenticated
-  using (public.is_family_member(id));
+  using (owner_user_id = (select auth.uid()) or public.is_family_member(id));
 
 drop policy if exists "Families: authenticated user can create own family" on public.families;
 create policy "Families: authenticated user can create own family"
@@ -109,8 +109,8 @@ drop policy if exists "Families: member can update own family" on public.familie
 create policy "Families: member can update own family"
   on public.families for update
   to authenticated
-  using (public.is_family_member(id))
-  with check (public.is_family_member(id));
+  using (owner_user_id = (select auth.uid()) or public.is_family_member(id))
+  with check (owner_user_id = (select auth.uid()) or public.is_family_member(id));
 
 -- RLS Policies untuk public.family_device_links
 drop policy if exists "Links: user reads own links" on public.family_device_links;

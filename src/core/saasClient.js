@@ -93,32 +93,10 @@ export async function getAuthSession() {
   return data?.session || null;
 }
 
-export async function signUpFamilyOwner({ email, password, familyName, initialData }) {
+export async function createFamilyForCurrentUser({ userId, familyName, initialData }) {
   const client = getSaasClient();
   if (!client) throw new Error('Supabase belum dikonfigurasi.');
 
-  const { data: signUpData, error: signUpErr } = await client.auth.signUp({
-    email: email.trim(),
-    password,
-  });
-  if (signUpErr) throw new Error(signUpErr.message);
-
-  let session = signUpData.session;
-  if (!session) {
-    // Try immediate sign-in or inform user email confirmation is enabled
-    const { data: signInData, error: signInErr } = await client.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (signInErr || !signInData.session) {
-      throw new Error(
-        'Akun berhasil dibuat, tapi konfirmasi email masih aktif di Supabase. Cek email kamu atau matikan "Confirm email" di Supabase Auth Settings.'
-      );
-    }
-    session = signInData.session;
-  }
-
-  const userId = session.user.id;
   const cleanName = (familyName || 'Keluarga Kita').trim();
   const inviteCode = generateInviteCode();
   const payload = { ...initialData, familyName: cleanName };
@@ -151,6 +129,64 @@ export async function signUpFamilyOwner({ email, password, familyName, initialDa
   });
 
   saveActiveFamilyId(fam.id);
+  return fam;
+}
+
+export async function signUpFamilyOwner({ email, password, familyName, initialData }) {
+  const client = getSaasClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+
+  const cleanEmail = email.trim();
+  let session = null;
+
+  const { data: signUpData, error: signUpErr } = await client.auth.signUp({
+    email: cleanEmail,
+    password,
+  });
+
+  if (signUpErr) {
+    const msg = (signUpErr.message || '').toLowerCase();
+    const alreadyExists = msg.includes('already registered') || msg.includes('already exists');
+    if (!alreadyExists) {
+      throw new Error(signUpErr.message);
+    }
+
+    // Recover accounts whose auth user was created previously without a family row
+    const { data: signInData, error: signInErr } = await client.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+    if (signInErr || !signInData?.session) {
+      throw new Error(
+        'Email ini sudah terdaftar. Silakan masuk di tab "Masuk Akun" dengan password yang benar.'
+      );
+    }
+    session = signInData.session;
+    const existingFamily = await fetchMyFamily();
+    if (existingFamily) {
+      return { session, family: existingFamily };
+    }
+  } else {
+    session = signUpData.session;
+    if (!session) {
+      const { data: signInData, error: signInErr } = await client.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      if (signInErr || !signInData.session) {
+        throw new Error(
+          'Akun berhasil dibuat, tapi konfirmasi email masih aktif di Supabase. Cek email kamu atau matikan "Confirm email" di Supabase Auth Settings.'
+        );
+      }
+      session = signInData.session;
+    }
+  }
+
+  const fam = await createFamilyForCurrentUser({
+    userId: session.user.id,
+    familyName,
+    initialData,
+  });
   return { session, family: fam };
 }
 

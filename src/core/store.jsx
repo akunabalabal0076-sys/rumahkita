@@ -21,6 +21,7 @@ import {
 import {
   clearSaasInviteParam,
   computePlanStatus,
+  createFamilyForCurrentUser,
   fetchMyFamily,
   getAuthSession,
   getSaasEnvConfig,
@@ -539,9 +540,10 @@ export function FamilyProvider({ children }) {
     async ({ email, password }) => {
       try {
         setSyncError('');
-        const { session, family } = await signInFamilyEmail({ email, password });
+        const { session, family: existingFamily } = await signInFamilyEmail({ email, password });
         const adminOk = await checkIsSaasAdmin();
         setIsSaasAdmin(adminOk);
+        let family = existingFamily;
         if (!family) {
           if (adminOk) {
             setSaasSession(session);
@@ -550,10 +552,12 @@ export function FamilyProvider({ children }) {
             notify('Masuk sebagai Admin RumahKita');
             return { ok: true, isAdmin: true };
           }
-          return {
-            ok: false,
-            error: 'Akun ini belum memiliki ruang keluarga. Silakan daftar keluarga baru atau gabung dengan kode undangan.',
-          };
+          // Auto-recover accounts that signed up previously before a family row was created
+          family = await createFamilyForCurrentUser({
+            userId: session.user.id,
+            familyName: 'Keluarga Kita',
+            initialData: createSeedState(),
+          });
         }
         setSaasSession(session);
         setSaasFamily(family);
@@ -561,7 +565,11 @@ export function FamilyProvider({ children }) {
         setState(normalizeState(family.data));
         setLastSyncedAt(family.updated_at || new Date().toISOString());
         setSyncStatus('synced');
-        notify(`Terhubung ke ${family.name}`);
+        notify(
+          existingFamily
+            ? `Terhubung ke ${family.name}`
+            : `Ruang "${family.name}" berhasil disiapkan! Trial Gratis 14 hari aktif.`
+        );
         return { ok: true };
       } catch (err) {
         return { ok: false, error: err.message || 'Email atau password salah.' };
